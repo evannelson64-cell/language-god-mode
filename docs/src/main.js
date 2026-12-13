@@ -1,7 +1,7 @@
-import { World } from './world.js?v=13';
-import { createUI } from './ui.js?v=13';
-import { Voice } from './voice.js?v=13';
-import { api } from './api.js?v=13';
+import { World } from './world.js?v=14';
+import { createUI } from './ui.js?v=14';
+import { Voice } from './voice.js?v=14';
+import { api } from './api.js?v=14';
 
 const params = new URLSearchParams(location.search);
 
@@ -122,6 +122,7 @@ function setModeBadge() {
 async function doSearch(query) {
   const q = String(query || '').trim();
   if (!q) return;
+  ui.setSearchValue(q);
   ui.setBusy(true);
   world?.setStatus(state.config?.static
     ? `Searching Poly Haven for “${q}”…`
@@ -129,7 +130,7 @@ async function doSearch(query) {
   try {
     const data = await api.search(q);
     const presenting = world?.isPresenting();
-    if (presenting && data.results.length) ui.hideResults();
+    if (presenting) ui.hideResults();
     else ui.showResults(q, data.results, data.warnings);
     const text = data.results.length
       ? `Found ${data.results.length} free models for “${q}”. Pick one, then click a surface.`
@@ -442,10 +443,12 @@ async function boot() {
 
     const canvas = document.getElementById('scene');
     world = new World(canvas, {
+      onSearch: (query) => doSearch(query),
       onSelectStart: () => startVoice(),
       onSelectEnd: () => stopVoice(),
+      onVoiceToggle: () => (voice?.busy ? stopVoice() : startVoice()),
       onSpeak: (text) => speak(text),
-      onSessionStart: () => showQuickPalette(),
+      onSessionStart: () => world?.showXRSearch(),
       onQuickPalette: () => showQuickPalette(),
       canVoice: () => Boolean(voice?.supported),
       onPlace: (record) => commitRecord(record),

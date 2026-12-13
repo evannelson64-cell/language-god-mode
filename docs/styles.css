@@ -659,52 +659,6 @@ dialog::backdrop { background: rgba(2, 6, 10, 0.65); backdrop-filter: blur(6px);
   white-space: nowrap;
 }
 
-body.xr-active #topbar {
-  padding: 8px 12px;
-}
-
-body.xr-active .brand,
-body.xr-active #lang-badge,
-body.xr-active #room-badge,
-body.xr-active #config-btn,
-body.xr-active #room-tabs,
-body.xr-active .chips button:not([data-act="quick"]):not([data-act="recenter"]),
-body.xr-active .chips .sources {
-  display: none;
-}
-
-body.xr-active #dock {
-  bottom: 12px;
-  width: min(720px, calc(100vw - 20px));
-  padding: 8px;
-  border-radius: 14px;
-}
-
-body.xr-active .searchrow { gap: 7px; }
-body.xr-active .mic { width: 52px; height: 52px; }
-body.xr-active #search { height: 52px; font-size: 18px; }
-body.xr-active #go { height: 52px; }
-body.xr-active .chips {
-  display: flex;
-  justify-content: center;
-  padding-top: 6px;
-}
-body.xr-active .chips button { min-height: 38px; }
-
-body.xr-active #transform-bar {
-  top: auto;
-  right: 12px;
-  bottom: 88px;
-  width: min(330px, calc(100vw - 24px));
-  padding: 12px;
-}
-
-body.xr-active #transform-bar button { min-height: 42px; }
-body.xr-active #results {
-  bottom: 84px;
-  max-height: 42vh;
-}
-
 @media (max-width: 720px) {
   #info-card { display: none; }
   #results { bottom: 140px; max-height: 38vh; }

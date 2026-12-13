@@ -133,6 +133,42 @@ function cleanTransform(transform) {
   };
 }
 
+function drawWorldPanelMesh(mesh, text, active = false, fontSize = 42) {
+  const { canvas, context, texture } = mesh.userData;
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = active ? '#37e6c4' : '#10202a';
+  context.beginPath();
+  context.roundRect(4, 4, canvas.width - 8, canvas.height - 8, 24);
+  context.fill();
+  context.strokeStyle = active ? '#c8fff3' : 'rgba(143, 242, 221, 0.5)';
+  context.lineWidth = 5;
+  context.stroke();
+  context.fillStyle = active ? '#04241f' : '#e9f6ff';
+  context.font = `600 ${fontSize}px system-ui, sans-serif`;
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillText(String(text), canvas.width / 2, canvas.height / 2, canvas.width - 32);
+  texture.needsUpdate = true;
+}
+
+function createWorldPanelMesh(text, width, height, active = false, fontSize = 42) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 160;
+  const context = canvas.getContext('2d');
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(width, height),
+    new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide }),
+  );
+  mesh.userData.canvas = canvas;
+  mesh.userData.context = context;
+  mesh.userData.texture = texture;
+  drawWorldPanelMesh(mesh, text, active, fontSize);
+  return mesh;
+}
+
 export class World {
   constructor(canvas, callbacks = {}) {
     this.callbacks = callbacks;
@@ -144,6 +180,15 @@ export class World {
     this.spatialGroup = null;
     this.spatialPick = null;
     this.grabbed = null;
+    this.grabs = new Map();
+    this.twoHandGrab = null;
+    this.xrSearchText = '';
+    this.xrSearchGroup = null;
+    this.xrSearchTiles = [];
+    this.xrSearchField = null;
+    this.xrSearchLauncher = null;
+    this.xrToolGroup = null;
+    this.xrToolTiles = [];
     this.voiceController = null;
     this.activeMode = 'translate';
     this.statusTimer = 0;
@@ -432,7 +477,8 @@ export class World {
     this.transform.enabled = !this.renderer.xr.isPresenting;
     this.transform.getHelper().visible = !this.renderer.xr.isPresenting;
     this.selectionRing.visible = true;
-    this.setStatus(`${record.item.query || 'Object'} selected. Left stick walks; right stick rotates and scales; squeeze grabs.`, 'ready');
+    if (this.renderer.xr.isPresenting) this.showXRTransformToolbar();
+    this.setStatus(`${record.item.query || 'Object'} selected. Choose Move, Rotate, or Scale; squeeze to grab.`, 'ready');
     this.callbacks.onSelection?.(record);
   }
 
@@ -442,6 +488,7 @@ export class World {
     this.transform.detach();
     this.transform.getHelper().visible = false;
     this.selectionRing.visible = false;
+    this.hideXRTransformToolbar();
     if (had) this.callbacks.onSelection?.(null);
   }
 
@@ -451,6 +498,7 @@ export class World {
       this.transform.setMode(mode);
       this.transform.enabled = !this.renderer.xr.isPresenting;
       if (!this.renderer.xr.isPresenting) this.transform.getHelper().visible = Boolean(this.selected);
+      this.refreshXRTransformToolbar();
       this.setStatus(`Tool: ${mode}. Use the right stick to ${mode}; squeeze to grab.`, 'ready');
       this.callbacks.onMode?.(mode);
     }
@@ -469,6 +517,242 @@ export class World {
     this.selected.group.rotation.y += THREE.MathUtils.degToRad(degrees);
     this.syncRecord(this.selected);
     return this.selected.group.rotation.y;
+  }
+
+  positionXRPanel(group, distance, heightOffset) {
+    const camera = this.renderer.xr.getCamera();
+    const position = new THREE.Vector3();
+    const direction = new THREE.Vector3();
+    camera.getWorldPosition(position);
+    camera.getWorldDirection(direction);
+    direction.y = 0;
+    if (direction.lengthSq() < 0.001) direction.set(0, 0, -1);
+    direction.normalize();
+    group.position.copy(position).addScaledVector(direction, distance);
+    group.position.y = position.y + heightOffset;
+    group.lookAt(position.x, group.position.y, position.z);
+  }
+
+  showXRSearch() {
+    if (!this.renderer.xr.isPresenting) return;
+    this.hideSpatialResults();
+    this.hideXRSearch();
+    if (this.xrSearchLauncher) this.xrSearchLauncher.visible = false;
+
+    const group = new THREE.Group();
+    this.scene.add(group);
+    const backing = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.74, 0.91),
+      new THREE.MeshBasicMaterial({ color: '#071018', transparent: true, opacity: 0.96, side: THREE.DoubleSide }),
+    );
+    backing.position.z = -0.02;
+    group.add(backing);
+
+    const header = createWorldPanelMesh('SEARCH FREE MODELS', 1.48, 0.12, false, 38);
+    header.position.set(0, 0.37, 0.02);
+    group.add(header);
+
+    this.xrSearchField = createWorldPanelMesh('', 1.48, 0.14, true, 34);
+    this.xrSearchField.position.set(0, 0.20, 0.02);
+    group.add(this.xrSearchField);
+    this.updateXRSearchField();
+
+    this.xrSearchTiles = [];
+    const addKey = (label, key, x, y, width = 0.13) => {
+      const tile = createWorldPanelMesh(label, width, 0.10, false, 38);
+      tile.position.set(x, y, 0.025);
+      tile.userData.key = key;
+      group.add(tile);
+      this.xrSearchTiles.push(tile);
+    };
+    const addRow = (keys, y) => {
+      const keyWidth = 0.13;
+      const gap = 0.016;
+      const total = keys.length * keyWidth + (keys.length - 1) * gap;
+      keys.forEach((key, index) => {
+        addKey(key.toUpperCase(), key, -total / 2 + keyWidth / 2 + index * (keyWidth + gap), y);
+      });
+    };
+
+    addRow('qwertyuiop'.split(''), 0.055);
+    addRow('asdfghjkl'.split(''), -0.075);
+    addRow('zxcvbnm'.split(''), -0.205);
+
+    const actions = [
+      ['SPACE', 'SPACE', 0.31],
+      ['DEL', 'BACKSPACE', 0.16],
+      ['CLEAR', 'CLEAR', 0.18],
+      ['QUICK', 'QUICK', 0.23],
+      [this.callbacks.canVoice?.() ? 'VOICE' : 'NO MIC', 'VOICE', 0.23],
+      ['SEARCH', 'SEARCH', 0.26],
+      ['HIDE', 'HIDE', 0.17],
+    ];
+    const actionGap = 0.012;
+    const actionWidth = actions.reduce((sum, action) => sum + action[2], 0) + (actions.length - 1) * actionGap;
+    let actionX = -actionWidth / 2;
+    for (const [label, key, width] of actions) {
+      addKey(label, key, actionX + width / 2, -0.36, width);
+      actionX += width + actionGap;
+    }
+
+    this.xrSearchGroup = group;
+    this.positionXRPanel(group, 1.2, -0.05);
+    this.setStatus('Point at a key and press trigger. Choose Search when ready.', 'ready');
+    this.panel.visible = false;
+  }
+
+  updateXRSearchField() {
+    if (!this.xrSearchField) return;
+    const text = this.xrSearchText || 'Tap keys to enter a search';
+    drawWorldPanelMesh(this.xrSearchField, text.slice(-38), true, 34);
+  }
+
+  hideXRSearch() {
+    if (this.xrSearchGroup) {
+      this.disposeXRPanel(this.xrSearchGroup);
+      this.scene.remove(this.xrSearchGroup);
+    }
+    this.xrSearchGroup = null;
+    this.xrSearchTiles = [];
+    this.xrSearchField = null;
+    if (this.xrSearchLauncher) this.xrSearchLauncher.visible = true;
+  }
+
+  showXRSearchLauncher() {
+    if (!this.renderer.xr.isPresenting) return;
+    if (!this.xrSearchLauncher) {
+      const group = new THREE.Group();
+      const button = createWorldPanelMesh('OPEN SEARCH', 0.52, 0.14, false, 34);
+      button.userData.key = 'OPEN_SEARCH';
+      group.add(button);
+      this.scene.add(group);
+      this.xrSearchLauncher = group;
+      this.xrSearchLauncherButton = button;
+    }
+    this.xrSearchLauncher.visible = true;
+    this.updateXRSearchLauncherPose();
+  }
+
+  updateXRSearchLauncherPose() {
+    if (this.xrSearchLauncher?.visible) this.positionXRPanel(this.xrSearchLauncher, 1.05, 0.48);
+  }
+
+  pickXRSearch(ray) {
+    if (!this.xrSearchGroup) return false;
+    const hit = ray.intersectObjects(this.xrSearchTiles, false)[0];
+    if (!hit) return false;
+    const key = hit.object.userData.key;
+    if (key === 'SEARCH') {
+      const query = this.xrSearchText.trim();
+      if (!query) {
+        this.setStatus('Type an object name first.', 'error');
+        return true;
+      }
+      this.hideXRSearch();
+      this.callbacks.onSearch?.(query);
+    } else if (key === 'QUICK') {
+      this.hideXRSearch();
+      this.callbacks.onQuickPalette?.();
+    } else if (key === 'VOICE') {
+      if (this.callbacks.canVoice?.()) {
+        this.hideXRSearch();
+        this.callbacks.onVoiceToggle?.();
+      } else {
+        this.setStatus('Voice recognition is unavailable. Use the keyboard or Quick add.', 'error');
+      }
+    } else if (key === 'HIDE') {
+      this.hideXRSearch();
+    } else if (key === 'CLEAR') {
+      this.xrSearchText = '';
+      this.updateXRSearchField();
+    } else if (key === 'BACKSPACE') {
+      this.xrSearchText = this.xrSearchText.slice(0, -1);
+      this.updateXRSearchField();
+    } else if (key === 'SPACE') {
+      if (this.xrSearchText.length < 48) this.xrSearchText += ' ';
+      this.updateXRSearchField();
+    } else {
+      if (this.xrSearchText.length < 48) this.xrSearchText += key;
+      this.updateXRSearchField();
+    }
+    return true;
+  }
+
+  pickXRSearchLauncher(ray) {
+    if (!this.xrSearchLauncher?.visible) return false;
+    const hit = ray.intersectObject(this.xrSearchLauncherButton, false)[0];
+    if (!hit) return false;
+    this.showXRSearch();
+    return true;
+  }
+
+  showXRTransformToolbar() {
+    this.hideXRTransformToolbar();
+    if (!this.renderer.xr.isPresenting || !this.selected) return;
+    const group = new THREE.Group();
+    const backing = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.02, 0.22),
+      new THREE.MeshBasicMaterial({ color: '#071018', transparent: true, opacity: 0.92, side: THREE.DoubleSide }),
+    );
+    backing.position.z = -0.02;
+    group.add(backing);
+    this.xrToolTiles = [];
+    const modes = [
+      ['MOVE', 'translate'],
+      ['ROTATE', 'rotate'],
+      ['SCALE', 'scale'],
+    ];
+    modes.forEach(([label, mode], index) => {
+      const tile = createWorldPanelMesh(label, 0.30, 0.15, mode === this.activeMode, 34);
+      tile.position.set((index - 1) * 0.32, 0, 0.025);
+      tile.userData.mode = mode;
+      group.add(tile);
+      this.xrToolTiles.push(tile);
+    });
+    this.scene.add(group);
+    this.xrToolGroup = group;
+    this.updateXRTransformToolbarPose();
+  }
+
+  updateXRTransformToolbarPose() {
+    if (!this.xrToolGroup || !this.selected) return;
+    const cameraPosition = new THREE.Vector3();
+    this.renderer.xr.getCamera().getWorldPosition(cameraPosition);
+    const objectPosition = this.selected.group.getWorldPosition(new THREE.Vector3());
+    this.xrToolGroup.position.copy(objectPosition).add(new THREE.Vector3(0, 0.55, 0));
+    this.xrToolGroup.lookAt(cameraPosition.x, this.xrToolGroup.position.y, cameraPosition.z);
+  }
+
+  refreshXRTransformToolbar() {
+    for (const tile of this.xrToolTiles) {
+      drawWorldPanelMesh(tile, tile.userData.mode.toUpperCase(), tile.userData.mode === this.activeMode, 34);
+    }
+  }
+
+  pickXRTransformToolbar(ray) {
+    if (!this.xrToolGroup) return false;
+    const hit = ray.intersectObjects(this.xrToolTiles, false)[0];
+    if (!hit) return false;
+    this.selectMode(hit.object.userData.mode);
+    return true;
+  }
+
+  hideXRTransformToolbar() {
+    if (this.xrToolGroup) {
+      this.disposeXRPanel(this.xrToolGroup);
+      this.scene.remove(this.xrToolGroup);
+    }
+    this.xrToolGroup = null;
+    this.xrToolTiles = [];
+  }
+
+  disposeXRPanel(group) {
+    group.traverse((child) => {
+      if (!child.isMesh) return;
+      child.geometry.dispose();
+      child.material.map?.dispose();
+      child.material.dispose();
+    });
   }
 
   disposeRecordResources(record) {
@@ -839,15 +1123,9 @@ export class World {
 
   setupXR() {
     const slot = document.getElementById('vr-slot');
-    if (slot) {
-      slot.appendChild(VRButton.createButton(this.renderer, {
-        domOverlay: { root: document.body },
-        optionalFeatures: ['dom-overlay'],
-      }));
-    }
+    if (slot) slot.appendChild(VRButton.createButton(this.renderer));
 
     this.renderer.xr.addEventListener('sessionstart', () => {
-      document.body.classList.add('xr-active');
       this.hideSpatialResults();
       this.controls.enabled = false;
       this.transform.enabled = false;
@@ -858,14 +1136,25 @@ export class World {
       this.xrHeightOffset = 0;
       this.pendingAlign = true;
       this.tryAlignRoom();
-      this.setStatus('Search with the VR dock. Left stick walks; right stick uses the selected tool; squeeze grabs.', 'ready');
+      this.showXRSearchLauncher();
+      this.setStatus('Use the floating Search panel. Left stick walks; squeeze to grab and scale with both hands.', 'ready');
       this.callbacks.onSessionStart?.();
     });
     this.renderer.xr.addEventListener('sessionend', () => {
-      document.body.classList.remove('xr-active');
       this.pendingAlign = false;
       this.xrHeightOffset = 0;
       this.hideSpatialResults();
+      this.hideXRSearch();
+      this.hideXRTransformToolbar();
+      if (this.xrSearchLauncher) {
+        this.disposeXRPanel(this.xrSearchLauncher);
+        this.xrSearchLauncher.removeFromParent();
+      }
+      this.xrSearchLauncher = null;
+      this.xrSearchLauncherButton = null;
+      this.grabs.clear();
+      this.grabbed = null;
+      this.twoHandGrab = null;
       this.controls.enabled = true;
       this.transform.enabled = true;
       this.scene.background.set(BG[this.roomId] || BG.kitchen);
@@ -882,7 +1171,7 @@ export class World {
       controller.addEventListener('selectstart', (event) => this.onSelectStart(event));
       controller.addEventListener('selectend', () => this.onSelectEnd());
       controller.addEventListener('squeezestart', (event) => this.onSqueezeStart(event));
-      controller.addEventListener('squeezeend', () => { this.grabbed = null; });
+      controller.addEventListener('squeezeend', (event) => this.onSqueezeEnd(event.target));
       const geometry = new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1),
       ]);
@@ -907,6 +1196,9 @@ export class World {
     const controller = event.target;
     const ray = this.controllerRay(controller);
 
+    if (this.pickXRSearch(ray)) return;
+    if (this.pickXRSearchLauncher(ray)) return;
+    if (this.pickXRTransformToolbar(ray)) return;
     if (this.pickSpatialAndDispatch(ray)) return;
 
     if (this.placement) {
@@ -931,8 +1223,7 @@ export class World {
     }
 
     if (this.callbacks.canVoice?.() === false) {
-      this.callbacks.onQuickPalette?.();
-      this.setStatus('Voice is unavailable here. Quick Add opened — point and press trigger.', 'ready');
+      this.showXRSearch();
       return;
     }
 
@@ -948,18 +1239,75 @@ export class World {
   }
 
   onSqueezeStart(event) {
-    const ray = this.controllerRay(event.target);
+    const controller = event.target;
+    if (this.grabs.has(controller)) return;
+    const ray = this.controllerRay(controller);
     const record = this.pickRecord(ray);
     if (!record) return;
+    const existing = this.grabs.values().next().value;
+    if (existing && existing.record !== record) {
+      this.setStatus('Release the first object before grabbing another.', 'error');
+      return;
+    }
     this.select(record);
+
+    const grab = { record, controller, distance: 0 };
+    this.grabs.set(controller, grab);
     const pos = new THREE.Vector3();
     record.group.getWorldPosition(pos);
-    this.grabbed = {
-      record,
-      controller: event.target,
-      distance: Math.max(0.4, ray.ray.origin.distanceTo(pos)),
-    };
-    this.setStatus('Grabbed. Move your hand; release to drop.', 'busy');
+    grab.distance = Math.max(0.4, ray.ray.origin.distanceTo(pos));
+    this.grabbed = grab;
+
+    if (this.grabs.size === 2) {
+      const controllers = Array.from(this.grabs.keys());
+      const first = controllers[0].getWorldPosition(new THREE.Vector3());
+      const second = controllers[1].getWorldPosition(new THREE.Vector3());
+      const midpoint = first.clone().add(second).multiplyScalar(0.5);
+      this.twoHandGrab = {
+        record,
+        controllers,
+        distance: Math.max(0.02, first.distanceTo(second)),
+        scale: record.group.scale.x,
+        midpoint,
+        position: record.group.getWorldPosition(new THREE.Vector3()),
+      };
+      this.setStatus('Two-hand grab: move your hands apart to scale up, together to scale down.', 'busy');
+    } else {
+      this.setStatus('Grabbed. Squeeze with the other controller to scale with both hands.', 'busy');
+    }
+  }
+
+  onSqueezeEnd(controller) {
+    const released = this.grabs.get(controller);
+    if (!released) return;
+    this.grabs.delete(controller);
+    this.twoHandGrab = null;
+    if (!this.grabs.size) {
+      this.grabbed = null;
+      this.setStatus('Dropped.', 'ready');
+      return;
+    }
+
+    const [remainingController, remaining] = this.grabs.entries().next().value;
+    const ray = this.controllerRay(remainingController);
+    const position = remaining.record.group.getWorldPosition(new THREE.Vector3());
+    remaining.distance = Math.max(0.4, ray.ray.origin.distanceTo(position));
+    this.grabbed = remaining;
+    this.setStatus('One hand still grabbing. Squeeze the other controller to scale.', 'busy');
+  }
+
+  updateTwoHandGrab() {
+    const grab = this.twoHandGrab;
+    if (!grab) return;
+    const first = grab.controllers[0].getWorldPosition(new THREE.Vector3());
+    const second = grab.controllers[1].getWorldPosition(new THREE.Vector3());
+    const distance = Math.max(0.02, first.distanceTo(second));
+    const midpoint = first.clone().add(second).multiplyScalar(0.5);
+    const scale = THREE.MathUtils.clamp(grab.scale * (distance / grab.distance), 0.08, 12);
+    const position = grab.position.clone().add(midpoint.sub(grab.midpoint));
+    grab.record.group.scale.setScalar(scale);
+    grab.record.group.position.copy(this.objectRoot.worldToLocal(position));
+    this.syncRecord(grab.record);
   }
 
   xrGamepad(hand) {
@@ -1024,13 +1372,18 @@ export class World {
     if (!this.renderer.xr.isPresenting) return;
 
     if (this.pendingAlign) this.tryAlignRoom();
+    if (this.xrSearchGroup) this.positionXRPanel(this.xrSearchGroup, 1.2, -0.05);
+    this.updateXRSearchLauncherPose();
+    this.updateXRTransformToolbarPose();
 
     if (this.placement) {
       const controller = this.renderer.xr.getController(0);
       if (controller) this.updatePlacementFromRay(this.controllerRay(controller));
     }
 
-    if (this.grabbed) {
+    if (this.twoHandGrab) {
+      this.updateTwoHandGrab();
+    } else if (this.grabbed) {
       const ray = this.controllerRay(this.grabbed.controller);
       const point = ray.ray.origin.clone().addScaledVector(ray.ray.direction, this.grabbed.distance);
       this.grabbed.record.group.position.copy(this.palaceRoot.worldToLocal(point));
@@ -1041,7 +1394,7 @@ export class World {
     this.updateLocomotion(dt);
     this.updateVerticalLocomotion(dt);
 
-    if (!this.selected) return;
+    if (!this.selected || this.twoHandGrab) return;
     const stick = this.readStick(this.xrGamepad('right'));
     if (this.activeMode === 'translate' && (Math.abs(stick.x) > 0 || Math.abs(stick.y) > 0)) {
       const forward = new THREE.Vector3();
@@ -1085,6 +1438,11 @@ export class World {
     this.statusMessage = message;
     this.statusTone = tone;
     if (!this.renderer.xr.isPresenting) return;
+    clearTimeout(this.statusTimer);
+    if (this.xrSearchGroup) {
+      this.panel.visible = false;
+      return;
+    }
     const ctx = this.panelCanvas.getContext('2d');
     const { width: w, height: h } = this.panelCanvas;
     ctx.clearRect(0, 0, w, h);
@@ -1124,7 +1482,6 @@ export class World {
     this.panel.position.y = pos.y - 0.28;
     this.panel.lookAt(pos.x, this.panel.position.y, pos.z);
     this.panel.visible = true;
-    clearTimeout(this.statusTimer);
     this.statusTimer = setTimeout(() => { this.panel.visible = false; }, 7000);
   }
 

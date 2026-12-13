@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#26343d">
+  <title>WebXR Kitchen Test</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #26343d; color: white; font: 16px system-ui, sans-serif; }
+    canvas { display: block; width: 100%; height: 100%; }
+    #note { position: fixed; top: 1rem; left: 1rem; padding: .8rem 1rem; background: #101820dd; border-radius: .5rem; }
+    #VRButton { right: 1rem; left: auto !important; bottom: 1rem; background: #147d6d !important; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js",
+        "three/addons/": "./vendor/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="note">Kitchen test: enter VR facing forward; look for the room and red marker.</div>
+  <canvas id="scene"></canvas>
+  <script type="module">
+    import * as THREE from 'three';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { VRButton } from 'three/addons/webxr/VRButton.js?v=2';
+    import { buildRoom } from './src/rooms.js?v=1';
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: document.getElementById('scene'),
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType('local-floor');
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#26343d');
+    const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.03, 80);
+    camera.position.set(0, 1.65, 3.4);
+    scene.add(camera);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.02).texture;
+    scene.add(new THREE.HemisphereLight(0xcfeaff, 0x2a1f16, 1.45));
+    const key = new THREE.DirectionalLight(0xfff2dd, 2.1);
+    key.position.set(3, 6, 4);
+    scene.add(key);
+
+    const root = new THREE.Group();
+    root.position.set(0, 0, -1.7);
+    root.add(buildRoom('kitchen').group);
+    scene.add(root);
+
+    const marker = new THREE.Mesh(
+      new THREE.BoxGeometry(0.35, 0.35, 0.35),
+      new THREE.MeshBasicMaterial({ color: '#ff1744' }),
+    );
+    marker.position.set(0, 1.4, -1.7);
+    scene.add(marker);
+
+    document.body.appendChild(VRButton.createButton(renderer));
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+    renderer.setAnimationLoop(() => renderer.render(scene, camera));
+  </script>
+</body>
+</html>

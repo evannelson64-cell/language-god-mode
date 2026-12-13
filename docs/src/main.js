@@ -1,7 +1,7 @@
-import { World } from './world.js?v=12';
-import { createUI } from './ui.js?v=12';
-import { Voice } from './voice.js?v=12';
-import { api } from './api.js?v=12';
+import { World } from './world.js?v=13';
+import { createUI } from './ui.js?v=13';
+import { Voice } from './voice.js?v=13';
+import { api } from './api.js?v=13';
 
 const params = new URLSearchParams(location.search);
 
@@ -128,13 +128,15 @@ async function doSearch(query) {
     : `Searching Poly Haven, Sketchfab and your library for “${q}”…`, 'busy');
   try {
     const data = await api.search(q);
-    ui.showResults(q, data.results, data.warnings);
+    const presenting = world?.isPresenting();
+    if (presenting && data.results.length) ui.hideResults();
+    else ui.showResults(q, data.results, data.warnings);
     const text = data.results.length
       ? `Found ${data.results.length} free models for “${q}”. Pick one, then click a surface.`
       : `No free models found for “${q}”.`;
     world?.setStatus(text, data.results.length ? 'ready' : 'error');
     if (!data.results.length) ui.toast('Nothing matched. Try a simpler noun, or drop a .glb into assets/library/.', 'bad');
-    if (data.results.length && world?.isPresenting()) {
+    if (data.results.length && presenting) {
       world.showSpatialResults(data.results, (result) => placeResult(result));
     }
   } catch (err) {

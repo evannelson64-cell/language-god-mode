@@ -75,8 +75,8 @@ export function createUI(handlers = {}) {
   const setVoiceSupported = (supported) => {
     ui.mic.disabled = !supported;
     ui.mic.title = supported
-      ? 'Hold to speak'
-      : 'Voice input is unavailable in this browser — use Quick add or type';
+      ? 'Hold to speak, or tap to toggle in VR'
+      : 'Voice input is unavailable — use keyboard dictation, type, or Quick add';
     ui.mic.setAttribute('aria-label', ui.mic.title);
   };
 
@@ -292,10 +292,12 @@ export function createUI(handlers = {}) {
   });
 
   const startMic = (e) => {
+    if (document.body.classList.contains('xr-active')) return;
     e?.preventDefault?.();
     handlers.onMicStart?.();
   };
   const stopMic = (e) => {
+    if (document.body.classList.contains('xr-active')) return;
     e?.preventDefault?.();
     handlers.onMicEnd?.();
   };
@@ -303,9 +305,15 @@ export function createUI(handlers = {}) {
   ui.mic.addEventListener('pointerdown', startMic);
   ui.mic.addEventListener('pointerup', stopMic);
   ui.mic.addEventListener('pointerleave', (e) => {
-    if (ui.mic.classList.contains('live')) stopMic(e);
+    if (!document.body.classList.contains('xr-active') && ui.mic.classList.contains('live')) stopMic(e);
   });
   ui.mic.addEventListener('pointercancel', stopMic);
+  ui.mic.addEventListener('click', (e) => {
+    if (!document.body.classList.contains('xr-active')) return;
+    e.preventDefault();
+    if (ui.mic.classList.contains('live')) handlers.onMicEnd?.();
+    else handlers.onMicStart?.();
+  });
 
   ui.placeFirst.addEventListener('click', () => {
     if (results[0]) {

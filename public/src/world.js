@@ -145,6 +145,7 @@ export class World {
     this.spatialPick = null;
     this.grabbed = null;
     this.voiceController = null;
+    this.activeMode = 'translate';
     this.statusTimer = 0;
     this.lastFrame = 0;
     this.pendingAlign = false;
@@ -446,10 +447,11 @@ export class World {
 
   selectMode(mode) {
     if (['translate', 'rotate', 'scale'].includes(mode)) {
+      this.activeMode = mode;
       this.transform.setMode(mode);
       this.transform.enabled = !this.renderer.xr.isPresenting;
       if (!this.renderer.xr.isPresenting) this.transform.getHelper().visible = Boolean(this.selected);
-      this.setStatus(`Tool: ${mode}.`, 'ready');
+      this.setStatus(`Tool: ${mode}. Use the right stick to ${mode}; squeeze to grab.`, 'ready');
       this.callbacks.onMode?.(mode);
     }
   }
@@ -837,9 +839,15 @@ export class World {
 
   setupXR() {
     const slot = document.getElementById('vr-slot');
-    if (slot) slot.appendChild(VRButton.createButton(this.renderer));
+    if (slot) {
+      slot.appendChild(VRButton.createButton(this.renderer, {
+        domOverlay: { root: document.body },
+        optionalFeatures: ['dom-overlay'],
+      }));
+    }
 
     this.renderer.xr.addEventListener('sessionstart', () => {
+      document.body.classList.add('xr-active');
       this.hideSpatialResults();
       this.controls.enabled = false;
       this.transform.enabled = false;
@@ -850,10 +858,11 @@ export class World {
       this.xrHeightOffset = 0;
       this.pendingAlign = true;
       this.tryAlignRoom();
-      this.setStatus('Left stick walks. Hold Y to rise, X to lower. Point and trigger to place.', 'ready');
+      this.setStatus('Search with the VR dock. Left stick walks; right stick uses the selected tool; squeeze grabs.', 'ready');
       this.callbacks.onSessionStart?.();
     });
     this.renderer.xr.addEventListener('sessionend', () => {
+      document.body.classList.remove('xr-active');
       this.pendingAlign = false;
       this.xrHeightOffset = 0;
       this.hideSpatialResults();
@@ -917,7 +926,7 @@ export class World {
     const record = this.pickRecord(ray);
     if (record) {
       this.select(record);
-      this.setStatus('Selected. Left stick walks; right stick rotates and scales; squeeze grabs.', 'ready');
+      this.setStatus('Selected. Use the Move, Rotate, or Scale tool; squeeze to grab.', 'ready');
       return;
     }
 
@@ -1034,11 +1043,26 @@ export class World {
 
     if (!this.selected) return;
     const stick = this.readStick(this.xrGamepad('right'));
-    if (Math.abs(stick.x) > 0) {
+    if (this.activeMode === 'translate' && (Math.abs(stick.x) > 0 || Math.abs(stick.y) > 0)) {
+      const forward = new THREE.Vector3();
+      this.renderer.xr.getCamera().getWorldDirection(forward);
+      forward.y = 0;
+      if (forward.lengthSq() < 0.001) forward.set(0, 0, -1);
+      forward.normalize();
+      const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+      const movement = new THREE.Vector3()
+        .addScaledVector(right, stick.x)
+        .addScaledVector(forward, -stick.y);
+      if (movement.lengthSq() > 1) movement.normalize();
+      const position = this.selected.group.getWorldPosition(new THREE.Vector3())
+        .addScaledVector(movement, dt * 1.2);
+      this.selected.group.position.copy(this.objectRoot.worldToLocal(position));
+      this.syncRecord(this.selected);
+    } else if (this.activeMode === 'rotate' && Math.abs(stick.x) > 0) {
       this.selected.group.rotation.y += stick.x * dt * 2.2;
       this.syncRecord(this.selected);
     }
-    if (Math.abs(stick.y) > 0) {
+    if (this.activeMode === 'scale' && Math.abs(stick.y) > 0) {
       this.scaleSelected(1 - stick.y * dt * 1.8);
     }
   }

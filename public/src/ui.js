@@ -72,6 +72,14 @@ export function createUI(handlers = {}) {
     ui.mic.setAttribute('aria-pressed', String(live));
   };
 
+  const setVoiceSupported = (supported) => {
+    ui.mic.disabled = !supported;
+    ui.mic.title = supported
+      ? 'Hold to speak'
+      : 'Voice input is unavailable in this browser — use Quick add or type';
+    ui.mic.setAttribute('aria-label', ui.mic.title);
+  };
+
   const buildRoomTabs = () => {
     ui.roomTabs.replaceChildren();
     for (const id of ROOM_ORDER) {
@@ -342,6 +350,7 @@ export function createUI(handlers = {}) {
     toast,
     setBusy,
     setListening,
+    setVoiceSupported,
     setRoom,
     setLanguage,
     setSources,

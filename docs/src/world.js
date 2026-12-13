@@ -144,6 +144,7 @@ export class World {
     this.spatialPick = null;
     this.grabbed = null;
     this.voiceController = null;
+    this.palettePressed = false;
     this.statusTimer = 0;
     this.lastFrame = 0;
     this.pendingAlign = false;
@@ -162,6 +163,15 @@ export class World {
 
     this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.03, 80);
     this.camera.position.set(0, 1.65, 1.7);
+
+    // A rig keeps locomotion independent of the room. The XR camera and the
+    // controllers ride inside it, so the left stick can walk the player while
+    // the palace stays fixed.
+    this.playerRig = new THREE.Group();
+    this.playerRig.name = 'player-rig';
+    this.scene.add(this.playerRig);
+    this.playerRig.add(this.camera);
+    this.walkSpeed = 2.1;
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.02).texture;
@@ -266,6 +276,8 @@ export class World {
     this.refreshVisibility();
 
     if (this.renderer.xr.isPresenting) {
+      this.playerRig.position.set(0, 0, 0);
+      this.playerRig.rotation.set(0, 0, 0);
       this.pendingAlign = true;
       this.tryAlignRoom();
     } else {
@@ -285,12 +297,20 @@ export class World {
 
   resetView() {
     const { spawn, size } = this.room.preset;
+    this.playerRig.position.set(0, 0, 0);
+    this.playerRig.rotation.set(0, 0, 0);
     this.palaceRoot.position.set(0, 0, 0);
     this.palaceRoot.rotation.set(0, 0, 0);
     this.camera.position.set(spawn.x, 1.65, spawn.z);
     this.controls.target.set(0, 1.15, Math.min(0, -size.d / 4));
     this.controls.maxDistance = Math.max(8, size.w * 1.6);
     this.controls.update();
+  }
+
+  recenterXR() {
+    this.playerRig.position.set(0, 0, 0);
+    this.playerRig.rotation.set(0, 0, 0);
+    this.pendingAlign = true;
   }
 
   headWorldPosition() {
@@ -431,7 +451,7 @@ export class World {
     this.transform.enabled = !this.renderer.xr.isPresenting;
     this.transform.getHelper().visible = !this.renderer.xr.isPresenting;
     this.selectionRing.visible = true;
-    this.setStatus(`${record.item.query || 'Object'} selected. Use the toolbar, or the left stick to rotate and the right stick to scale.`, 'ready');
+    this.setStatus(`${record.item.query || 'Object'} selected. Left stick walks; right stick rotates and scales; squeeze grabs.`, 'ready');
     this.callbacks.onSelection?.(record);
   }
 
@@ -844,9 +864,12 @@ export class World {
       this.controls.enabled = false;
       this.transform.enabled = false;
       this.transform.getHelper().visible = false;
+      this.playerRig.position.set(0, 0, 0);
+      this.playerRig.rotation.set(0, 0, 0);
       this.pendingAlign = true;
       this.tryAlignRoom();
-      this.setStatus('Point at a surface and press the trigger to place. Hold the trigger on empty space to talk.', 'ready');
+      this.setStatus('Left stick walks. Point at a surface, then press trigger to place. Tap empty space for Quick Add.', 'ready');
+      setTimeout(() => this.callbacks.onSessionStart?.(), 900);
     });
     this.renderer.xr.addEventListener('sessionend', () => {
       this.pendingAlign = false;
@@ -875,7 +898,7 @@ export class World {
       }));
       line.scale.z = 0.8;
       controller.add(line);
-      this.scene.add(controller);
+      this.playerRig.add(controller);
     }
   }
 
@@ -910,7 +933,13 @@ export class World {
     const record = this.pickRecord(ray);
     if (record) {
       this.select(record);
-      this.setStatus('Selected. Left stick rotates, right stick scales, squeeze grabs.', 'ready');
+      this.setStatus('Selected. Left stick walks; right stick rotates and scales; squeeze grabs.', 'ready');
+      return;
+    }
+
+    if (this.callbacks.canVoice?.() === false) {
+      this.callbacks.onQuickPalette?.();
+      this.setStatus('Voice is unavailable here. Quick Add opened — point and press trigger.', 'ready');
       return;
     }
 
@@ -940,6 +969,56 @@ export class World {
     this.setStatus('Grabbed. Move your hand; release to drop.', 'busy');
   }
 
+  xrGamepad(hand) {
+    const session = this.renderer.xr.getSession();
+    if (session) {
+      const source = session.inputSources?.find((s) => s.handedness === hand);
+      if (source?.gamepad) return source.gamepad;
+    }
+    const index = hand === 'left' ? 0 : 1;
+    return this.renderer.xr.getController(index)?.gamepad || null;
+  }
+
+  readStick(gamepad) {
+    const axes = gamepad?.axes || [];
+    let x = axes[2];
+    let y = axes[3];
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      x = axes[0] ?? 0;
+      y = axes[1] ?? 0;
+    }
+    const dead = (value) => (Math.abs(value) < 0.18 ? 0 : value);
+    return { x: dead(Number(x) || 0), y: dead(Number(y) || 0) };
+  }
+
+  walk(x, y, dt, speed = this.walkSpeed) {
+    if (!x && !y) return;
+    const cam = this.renderer.xr.isPresenting ? this.renderer.xr.getCamera() : this.camera;
+    const forward = new THREE.Vector3();
+    cam.getWorldDirection(forward);
+    forward.y = 0;
+    if (forward.lengthSq() < 0.0001) forward.set(0, 0, -1);
+    forward.normalize();
+    const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+    const move = new THREE.Vector3()
+      .addScaledVector(forward, -y)
+      .addScaledVector(right, x);
+    if (move.lengthSq() > 1) move.normalize();
+    this.playerRig.position.addScaledVector(move, speed * dt);
+  }
+
+  updateLocomotion(dt) {
+    const stick = this.readStick(this.xrGamepad('left'));
+    this.walk(stick.x, stick.y, dt);
+  }
+
+  checkPaletteButton() {
+    const pressed = [this.xrGamepad('left'), this.xrGamepad('right')]
+      .some((pad) => Boolean(pad?.buttons?.[5]?.pressed));
+    if (pressed && !this.palettePressed) this.callbacks.onQuickPalette?.();
+    this.palettePressed = pressed;
+  }
+
   updateXRControls(dt) {
     if (!this.renderer.xr.isPresenting) return;
 
@@ -957,21 +1036,18 @@ export class World {
       this.syncRecord(this.grabbed.record);
     }
 
+    // Left stick walks. This runs even while an object is selected.
+    this.updateLocomotion(dt);
+    this.checkPaletteButton();
+
     if (!this.selected) return;
-    const left = this.renderer.xr.getController(0)?.gamepad;
-    const right = this.renderer.xr.getController(1)?.gamepad;
-    if (left?.axes) {
-      const ax = left.axes[2] ?? 0;
-      if (Math.abs(ax) > 0.18) {
-        this.selected.group.rotation.y += ax * dt * 2.2;
-        this.syncRecord(this.selected);
-      }
+    const stick = this.readStick(this.xrGamepad('right'));
+    if (Math.abs(stick.x) > 0) {
+      this.selected.group.rotation.y += stick.x * dt * 2.2;
+      this.syncRecord(this.selected);
     }
-    if (right?.axes) {
-      const ay = right.axes[3] ?? 0;
-      if (Math.abs(ay) > 0.18) {
-        this.scaleSelected(1 - ay * dt * 1.8);
-      }
+    if (Math.abs(stick.y) > 0) {
+      this.scaleSelected(1 - stick.y * dt * 1.8);
     }
   }
 

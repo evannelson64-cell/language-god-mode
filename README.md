@@ -104,14 +104,16 @@ not appear.
 | Point + trigger on a surface | Place the ghost |
 | Trigger on an object | Select it |
 | Trigger on a label | Hear the word |
-| Trigger on empty space (hold) | Talk |
-| Left stick | Rotate the selection |
-| Right stick | Scale the selection |
+| Left stick | Walk around the room |
+| Right stick | Rotate / scale the selected object |
+| Trigger on empty space | Talk, or open **Quick add** when voice is unavailable |
 | Squeeze on an object | Grab and carry it, release to drop |
 | `Recentre` | Re-align the room to your headset |
 
 After a voice search inside VR, the results appear as spatial cards floating in
-front of you. Point at one and pull the trigger to pick it up.
+front of you. Point at one and pull the trigger to pick it up. The **Quick add**
+palette (apple, banana, cake, chair, table, lamp) opens automatically when you
+enter VR and on a trigger tap when the browser has no speech recognition.
 
 ## Voice
 
@@ -130,7 +132,8 @@ Speech-to-text is cloud-first and optional:
 | Setup | Behavior |
 | --- | --- |
 | `ASR_API_KEY` + `ASR_BASE_URL` (Groq, OpenAI, …) | Fast cloud transcription. Groq's `whisper-large-v3-turbo` is a good default. |
-| No key | The browser's built-in speech engine (Chrome / Edge). |
+| No key, Chrome / Edge | The browser's built-in speech engine. |
+| No key, Quest Browser | No built-in speech engine. The mic is disabled and **Quick add** opens instead; type on the desktop before entering VR for arbitrary searches. |
 | `ASR_ALLOW_LOCAL=1` | Local Whisper CLI as a fallback. Off by default because it is slow on most machines. |
 
 The intent parser is also cloud-optional. Without an LLM key, a rule parser
@@ -253,11 +256,18 @@ assets/library/         your drop-in models
 ## Quest notes
 
 - The 3D scene, controller rays, trigger placement, squeeze grabbing, and
-  thumbstick rotate/scale work in the Quest Browser.
+  thumbstick controls work in the Quest Browser.
+- **Left stick walks** the player around the palace; **right stick** rotates and
+  scales the selected object.
 - Hold a trigger on empty space to talk; the in-world panel shows status and the
   transcript flow. Search results appear as spatial cards in immersive mode.
+- Quest Browser has no speech-recognition engine. When voice is unavailable, the
+  mic is disabled and a trigger tap on empty space opens the **Quick add** card
+  palette, so VR is never a dead end. Type a search on the desktop before
+  entering VR if you want an arbitrary object.
 - The HTML panels are a desktop companion. In immersive mode the headset path is
-  voice-first: “put a lamp on the table”, then point at a surface.
+  controller-first: Quick add or “put a lamp on the table”, then point at a
+  surface.
 - The room aligns itself to your headset pose when the session starts. Use
   **Recentre** (or say `recenter`) if the runtime reported an identity pose
   before tracking settled.

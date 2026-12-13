@@ -1,7 +1,7 @@
-import { World } from './world.js';
-import { createUI } from './ui.js';
-import { Voice } from './voice.js';
-import { api } from './api.js';
+import { World } from './world.js?v=2';
+import { createUI } from './ui.js?v=2';
+import { Voice } from './voice.js?v=2';
+import { api } from './api.js?v=2';
 
 const params = new URLSearchParams(location.search);
 
@@ -14,18 +14,51 @@ const state = {
 };
 
 const TTS_LANG = { hi: 'hi-IN', es: 'es-ES', fr: 'fr-FR' };
+const QUICK_WORDS = ['apple', 'banana', 'cake', 'chair', 'table', 'lamp'];
 
 let world = null;
 let voice = null;
 let ui = null;
 let voiceStarting = false;
 let pendingStop = false;
+let quickLoading = false;
 
 const ttsLang = () => TTS_LANG[state.language] || 'hi-IN';
 
 function speak(text, kind = 'word') {
   if (!text || !voice) return;
   voice.speak(text, kind === 'english' ? 'en-US' : ttsLang());
+}
+
+async function showQuickPalette() {
+  if (!world || quickLoading) return;
+  quickLoading = true;
+  try {
+    const found = await Promise.all(QUICK_WORDS.map(async (word) => {
+      try {
+        const data = await api.search(word, 2);
+        return data.results?.find((result) => result.downloadable) || data.results?.[0] || null;
+      } catch {
+        return null;
+      }
+    }));
+    const results = [];
+    const seen = new Set();
+    for (const result of found) {
+      if (result && !seen.has(result.key)) {
+        seen.add(result.key);
+        results.push(result);
+      }
+    }
+    if (!results.length) {
+      ui.toast('Quick add is empty — search for an object instead.', 'bad');
+      return;
+    }
+    if (world.isPresenting()) world.showSpatialResults(results, (result) => placeResult(result));
+    else ui.showResults('Quick add', results);
+  } finally {
+    quickLoading = false;
+  }
 }
 
 function saveAsset(merged, result) {
@@ -76,6 +109,7 @@ ui = createUI({
     else if (action === 'save') doSave();
     else if (action === 'clear') doClear();
     else if (action === 'recenter') doRecenter();
+    else if (action === 'quick') showQuickPalette();
   },
   onStatus: (text, tone) => world?.setStatus(text, tone),
 });
@@ -170,8 +204,7 @@ function doClear() {
 function doRecenter() {
   if (!world) return;
   if (world.isPresenting()) {
-    world.pendingAlign = true;
-    world.tryAlignRoom();
+    world.recenterXR();
     world.setStatus('Re-centred on your headset.', 'ready');
   } else {
     world.resetView();
@@ -268,6 +301,11 @@ async function handleVoiceText(text) {
 
 async function startVoice() {
   if (!voice || voice.busy || voiceStarting) return;
+  if (!voice.supported) {
+    ui.toast('Voice input is not available in this browser. Use Quick add in VR, or type in the search bar.', 'bad');
+    if (world?.isPresenting()) showQuickPalette();
+    return;
+  }
   voiceStarting = true;
   try {
     await voice.start();
@@ -398,12 +436,16 @@ async function boot() {
     setModeBadge();
 
     voice = new Voice(state.config);
+    ui.setVoiceSupported(voice.supported);
 
     const canvas = document.getElementById('scene');
     world = new World(canvas, {
       onSelectStart: () => startVoice(),
       onSelectEnd: () => stopVoice(),
       onSpeak: (text) => speak(text),
+      onSessionStart: () => showQuickPalette(),
+      onQuickPalette: () => showQuickPalette(),
+      canVoice: () => Boolean(voice?.supported),
       onPlace: (record) => commitRecord(record),
       onDelete: (record) => {
         forgetRecord(record);

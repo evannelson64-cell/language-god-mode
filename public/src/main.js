@@ -1,7 +1,7 @@
-import { World } from './world.js?v=7';
-import { createUI } from './ui.js?v=7';
-import { Voice } from './voice.js?v=7';
-import { api } from './api.js?v=7';
+import { World } from './world.js?v=8';
+import { createUI } from './ui.js?v=8';
+import { Voice } from './voice.js?v=8';
+import { api } from './api.js?v=8';
 
 const params = new URLSearchParams(location.search);
 

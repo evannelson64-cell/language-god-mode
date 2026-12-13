@@ -863,9 +863,7 @@ export class World {
 
   setupXR() {
     const slot = document.getElementById('vr-slot');
-    if (slot) slot.appendChild(VRButton.createButton(this.renderer, {
-      optionalFeatures: ['local-floor', 'bounded-floor']
-    }));
+    if (slot) slot.appendChild(VRButton.createButton(this.renderer));
 
     this.renderer.xr.addEventListener('sessionstart', () => {
       this.hideSpatialResults();

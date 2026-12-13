@@ -12,7 +12,17 @@ class VRButton {
 
 				session.addEventListener( 'end', onSessionEnded );
 
-				await renderer.xr.setSession( session );
+				try {
+					await renderer.xr.setSession( session );
+				} catch ( error ) {
+					session.removeEventListener( 'end', onSessionEnded );
+					try {
+						await session.end();
+					} catch ( endError ) {
+						console.error( 'Failed to end WebXR session after renderer startup failed.', endError );
+					}
+					throw error;
+				}
 				button.textContent = 'EXIT VR';
 
 				currentSession = session;
@@ -71,7 +81,12 @@ class VRButton {
 
 				if ( currentSession === null ) {
 
-					navigator.xr.requestSession( 'immersive-vr', sessionOptions ).then( onSessionStarted );
+					navigator.xr.requestSession( 'immersive-vr', sessionOptions )
+						.then( onSessionStarted )
+						.catch( ( error ) => {
+							console.error( 'WebXR session startup failed.', error );
+							button.textContent = `VR ERROR: ${ error.name || 'startup failed' }`;
+						} );
 
 				} else {
 

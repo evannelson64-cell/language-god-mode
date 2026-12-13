@@ -863,11 +863,13 @@ export class World {
 
   setupXR() {
     const slot = document.getElementById('vr-slot');
-    if (slot) slot.appendChild(VRButton.createButton(this.renderer));
+    if (slot) slot.appendChild(VRButton.createButton(this.renderer, {
+      optionalFeatures: ['local-floor', 'bounded-floor']
+    }));
 
     // WebXR layers (XRProjectionLayer) has shipped all-black frames on some
     // Quest Browser builds. Prefer the older baseLayer path, which is the most
-    // widely tested one. VRButton hard-codes 'layers', so strip it here.
+    // widely tested one. Strip 'layers' from any subsequent session requests.
     const xr = navigator.xr;
     if (xr?.requestSession) {
       try {

@@ -166,13 +166,7 @@ export class World {
     this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.03, 80);
     this.camera.position.set(0, 1.65, 1.7);
 
-    // A rig keeps locomotion independent of the room. The XR camera and the
-    // controllers ride inside it, so the left stick can walk the player while
-    // the palace stays fixed.
-    this.playerRig = new THREE.Group();
-    this.playerRig.name = 'player-rig';
-    this.scene.add(this.playerRig);
-    this.playerRig.add(this.camera);
+    this.scene.add(this.camera);
     this.walkSpeed = 2.1;
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -278,8 +272,6 @@ export class World {
     this.refreshVisibility();
 
     if (this.renderer.xr.isPresenting) {
-      this.playerRig.position.set(0, 0, 0);
-      this.playerRig.rotation.set(0, 0, 0);
       this.pendingAlign = true;
       this.tryAlignRoom();
     } else {
@@ -299,8 +291,6 @@ export class World {
 
   resetView() {
     const { spawn, size } = this.room.preset;
-    this.playerRig.position.set(0, 0, 0);
-    this.playerRig.rotation.set(0, 0, 0);
     this.palaceRoot.position.set(0, 0, 0);
     this.palaceRoot.rotation.set(0, 0, 0);
     this.camera.position.set(spawn.x, 1.65, spawn.z);
@@ -310,8 +300,6 @@ export class World {
   }
 
   recenterXR() {
-    this.playerRig.position.set(0, 0, 0);
-    this.playerRig.rotation.set(0, 0, 0);
     this.pendingAlign = true;
   }
 
@@ -873,8 +861,6 @@ export class World {
       // A slate background makes "nothing rendered" distinguishable from the
       // near-black room palette while the room aligns.
       this.scene.background.set('#26343d');
-      this.playerRig.position.set(0, 0, 0);
-      this.playerRig.rotation.set(0, 0, 0);
       this.pendingAlign = true;
       this.tryAlignRoom();
       this.setStatus('Left stick walks. Point at a surface, then press trigger to place. Tap empty space for Quick Add.', 'ready');
@@ -907,7 +893,7 @@ export class World {
       }));
       line.scale.z = 0.8;
       controller.add(line);
-      this.playerRig.add(controller);
+      this.scene.add(controller);
     }
   }
 
@@ -1013,7 +999,7 @@ export class World {
       .addScaledVector(forward, -y)
       .addScaledVector(right, x);
     if (move.lengthSq() > 1) move.normalize();
-    this.playerRig.position.addScaledVector(move, speed * dt);
+    this.palaceRoot.position.addScaledVector(move, -speed * dt);
   }
 
   updateLocomotion(dt) {

@@ -61,18 +61,25 @@ const serverBackend = {
 
 let backendPromise = null;
 
+function prefersStatic() {
+  return location.hostname.endsWith('.github.io')
+    || location.protocol === 'file:'
+    || new URLSearchParams(location.search).has('static');
+}
+
 function getBackend() {
   if (!backendPromise) {
     backendPromise = (async () => {
-      try {
-        const config = await serverBackend.config();
-        return { config: async () => config, ...serverBackend };
-      } catch {
-        // GitHub Pages (and any static host) has no /api. Use the browser.
-        runtime.static = true;
-        const { staticBackend } = await import('./backend-static.js');
-        return staticBackend;
+      if (!prefersStatic()) {
+        try {
+          const config = await serverBackend.config();
+          return { config: async () => config, ...serverBackend };
+        } catch { /* static host: fall through */ }
       }
+      // GitHub Pages (and any static host) has no /api. Use the browser.
+      runtime.static = true;
+      const { staticBackend } = await import('./backend-static.js');
+      return staticBackend;
     })();
   }
   return backendPromise;

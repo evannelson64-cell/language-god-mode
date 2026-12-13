@@ -15,7 +15,28 @@ data, not a new app.
 > experiments in this workspace but shares no code, state, or git history with
 > them.
 
+## Play on GitHub Pages / Quest
+
+**<https://evannelson64-cell.github.io/language-god-mode/>**
+
+The `docs/` folder is a fully static build: Poly Haven models load directly from
+the CC0 CDN, search runs in the browser against the bundled index, voice uses the
+browser speech engine, and palaces save to `localStorage`. That gives Quest the
+HTTPS secure context WebXR requires — open the page in Quest Browser and press
+**Enter VR**.
+
+Rebuild after changing `public/`:
+
+```bash
+npm run build:pages   # regenerates docs/
+git add docs && git commit -m "Rebuild Pages" && git push
+```
+
+GitHub Pages serves `main` → `/docs`. The Node server remains the local build
+with Sketchfab, cloud ASR, optional LLM labels, and file-backed palaces.
+
 ## Quick start
+
 
 ```bash
 cd language-god-mode
@@ -128,10 +149,10 @@ Copy `.env.example` to `.env` and fill in only what you want.
 | **My library** | your files | none | Drop `.glb`/`.gltf` into `assets/library/`. Optional same-name `.png` thumbnail. |
 | **TurboSquid** | varies | — | No public API, and many "free" items forbid redistribution. Not wired in on purpose; download manually, check the license, and put the file in `assets/library/`. |
 
-Every card shows its license and links to the original page. Asset files are
-cached under `assets/cache/` (gitignored), and remote thumbnails are proxied
-through `/api/thumb` into `assets/cache/thumbs/` so the renderer stays
-same-origin.
+Every card shows its license and links to the original page. On the Node server,
+asset files are cached under `assets/cache/` (gitignored) and thumbnails can be
+proxied through `/api/thumb`; the static Pages build loads CC0 thumbnails and
+models directly from Poly Haven over HTTPS.
 
 ## Palace format
 
@@ -206,7 +227,9 @@ public/
   src/world.js          Three.js scene, free surface placement, transforms, bilingual labels, WebXR
   src/ui.js             search grid, room tabs, transform bar, bilingual info card, settings
   src/voice.js          mic capture, browser/cloud ASR, TTS
-  src/api.js            fetch helpers
+  src/api.js            server API client with automatic static fallback
+  src/backend-static.js browser-only search, asset rewriting, localStorage palaces
+  src/shared/           Hindi vocabulary, rule parser, and search scoring used by both builds
   src/main.js           app flow: room -> search -> pick -> place -> transform -> save
   vendor/               pinned Three.js + addons (no runtime CDN)
 palaces/                the content: one JSON file per world

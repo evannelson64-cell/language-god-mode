@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#070a10">
+  <title>Language God Mode</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>🗣️</text></svg>">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js",
+        "three/addons/": "./vendor/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <header id="topbar">
+    <div class="brand"><span class="dot"></span>LANGUAGE <b>GOD MODE</b></div>
+    <div class="topright">
+      <span id="lang-badge" class="badge">Hindi</span>
+      <span id="room-badge" class="badge accent">🍳 Kitchen</span>
+      <button id="config-btn" class="icon-btn" title="Sources &amp; setup" aria-label="Sources and setup">⚙</button>
+      <div id="vr-slot"></div>
+    </div>
+  </header>
+
+  <nav id="room-tabs" class="room-tabs" aria-label="Choose a world"></nav>
+
+  <aside id="info-card" class="panel hidden" aria-live="polite">
+    <div class="info-top">
+      <div class="info-names">
+        <div class="info-en-row">
+          <div id="info-en" class="info-en">object</div>
+          <button id="speak-english" class="mini-speak" title="Hear the English name" aria-label="Hear the English name">🔉</button>
+        </div>
+        <div class="info-hi-row">
+          <div id="word" class="word">—</div>
+          <button id="speak-word" class="icon-btn speak-btn" title="Hear the word" aria-label="Hear the word">🔊</button>
+        </div>
+        <div id="roman" class="roman"></div>
+      </div>
+    </div>
+    <div class="sentence-row">
+      <div id="sentence" class="sentence"></div>
+      <button id="speak-sentence" class="icon-btn speak-btn" title="Hear the sentence" aria-label="Hear the sentence">🗣</button>
+    </div>
+    <div id="gloss" class="gloss"></div>
+    <div id="credit" class="credit"></div>
+  </aside>
+
+  <section id="transform-bar" class="panel hidden" aria-label="Transform selected object">
+    <div class="transform-head">
+      <span class="transform-label">EDITING</span>
+      <span id="transform-name" class="transform-name">object</span>
+    </div>
+    <div class="transform-buttons">
+      <button data-mode="translate" title="Move">✥ Move</button>
+      <button data-mode="rotate" title="Rotate">⟳ Rotate</button>
+      <button data-mode="scale" title="Scale">⤢ Scale</button>
+    </div>
+    <div class="transform-nudge">
+      <div class="nudge-group">
+        <span class="nudge-label">Scale</span>
+        <button data-scale="0.9" aria-label="Smaller">−</button>
+        <button data-scale="1.1" aria-label="Bigger">+</button>
+      </div>
+      <div class="nudge-group">
+        <span class="nudge-label">Turn</span>
+        <button data-rotate="-45" aria-label="Rotate left">↺</button>
+        <button data-rotate="45" aria-label="Rotate right">↻</button>
+      </div>
+      <button data-delete class="danger" aria-label="Delete object">🗑 Delete</button>
+    </div>
+  </section>
+
+  <section id="results" class="panel hidden" aria-label="Search results">
+    <div class="results-head">
+      <div class="results-titles">
+        <div id="results-title">Results</div>
+        <div id="results-sub" class="sub"></div>
+      </div>
+      <div class="results-actions">
+        <button id="place-first" class="primary small">Pick first</button>
+        <button id="close-results" class="icon-btn" aria-label="Close results">✕</button>
+      </div>
+    </div>
+    <div id="grid" class="grid"></div>
+  </section>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <footer id="dock">
+    <div class="searchrow">
+      <button id="mic" class="mic" title="Hold to speak" aria-label="Hold to speak">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
+      </button>
+      <input id="search" type="search" placeholder="Search free 3D objects — apple, chair, lamp…" autocomplete="off" spellcheck="false">
+      <button id="go" class="primary">Search</button>
+    </div>
+    <div class="chips">
+      <button data-act="undo">Undo <kbd>U</kbd></button>
+      <button data-act="save">Save <kbd>S</kbd></button>
+      <button data-act="recenter">Recentre <kbd>R</kbd></button>
+      <button data-act="clear" class="danger">Clear room</button>
+      <span id="sources" class="sources"></span>
+    </div>
+  </footer>
+
+  <dialog id="config-dialog">
+    <div class="dialog-head">
+      <div>
+        <h2>Sources &amp; setup</h2>
+        <p class="sub">Everything is free to use. Nothing downloads until you place it.</p>
+      </div>
+      <button id="close-config" class="icon-btn" aria-label="Close">✕</button>
+    </div>
+    <div id="provider-list" class="provider-list"></div>
+    <div class="setup-notes">
+      <p id="static-note" class="hidden"><b>Static site:</b> this build searches Poly Haven directly and saves your palace in this browser. For Sketchfab, cloud voice, and file-backed saves, run <code>npm start</code> locally.</p>
+      <p><b>More results:</b> add a free Sketchfab API token as <code>SKETCHFAB_TOKEN</code> in <code>.env</code>. Only CC0 / CC-BY / CC-BY-SA models are shown.</p>
+      <p><b>Fast voice:</b> set <code>ASR_BASE_URL</code>, <code>ASR_API_KEY</code> and <code>ASR_MODEL</code> (Groq’s <code>whisper-large-v3-turbo</code> is quick and cheap). Without it, the browser’s speech engine is used.</p>
+      <p><b>Your own models:</b> drop <code>.glb</code> files into <code>assets/library/</code> and they appear in search.</p>
+      <p><b>In VR:</b> point at a surface and press the trigger to place. Left stick rotates the selection, right stick scales it, squeeze grabs.</p>
+    </div>
+  </dialog>
+
+  <div id="boot">building the palace…</div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

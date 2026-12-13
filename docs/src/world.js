@@ -1,0 +1,1066 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { buildRoom, ROOMS, ROOM_ORDER } from './rooms.js';
+
+const ACCENT = 0x37e6c4;
+const BG = {
+  kitchen: '#141110', bedroom: '#151110', bathroom: '#101716',
+  mansion: '#14110e', zoo: '#8db8c6',
+};
+
+function baseSizeFor(query = '', kind = 'prop') {
+  const text = `${query} ${kind}`.toLowerCase();
+  if (kind === 'food' || /\b(apple|banana|lemon|lime|fruit|egg|cup|mug|plate)\b/.test(text)) return 0.09;
+  if (/\b(sofa|couch|chair|table|desk|bed|wardrobe|shelf|fridge|stove|bench|door)\b/.test(text)) return 0.8;
+  if (/\b(lamp|plant|book|bottle|vase|jar|clock|toy)\b/.test(text)) return 0.26;
+  if (kind === 'furniture') return 0.8;
+  return 0.3;
+}
+
+function thumbUrl(url) {
+  if (!url) return '';
+  return /^https?:\/\//i.test(url) ? `/api/thumb?url=${encodeURIComponent(url)}` : url;
+}
+
+function makeLabel({ english, hindi, roman, gloss }) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 768;
+  canvas.height = 400;
+  const ctx = canvas.getContext('2d');
+
+  ctx.clearRect(0, 0, 768, 400);
+  ctx.fillStyle = 'rgba(7, 13, 18, 0.88)';
+  ctx.beginPath();
+  ctx.roundRect(6, 6, 756, 388, 42);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(55, 230, 196, 0.55)';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(220, 240, 248, 0.72)';
+  ctx.font = '500 34px system-ui, sans-serif';
+  ctx.fillText(String(english || 'object').slice(0, 30), 42, 72);
+
+  ctx.fillStyle = '#f2fffb';
+  ctx.font = '600 78px "Kohinoor Devanagari", "Noto Sans Devanagari", system-ui, sans-serif';
+  ctx.fillText(hindi || english || 'object', 42, 168, 600);
+
+  if (roman) {
+    ctx.fillStyle = '#8ff2dd';
+    ctx.font = '500 36px "SF Mono", ui-monospace, monospace';
+    ctx.fillText(roman, 44, 218, 600);
+  }
+
+  if (gloss) {
+    ctx.fillStyle = 'rgba(225, 242, 250, 0.72)';
+    ctx.font = '400 28px system-ui, sans-serif';
+    ctx.fillText(String(gloss).slice(0, 44), 44, 268, 640);
+  }
+
+  ctx.textAlign = 'right';
+  ctx.font = '400 46px system-ui, sans-serif';
+  ctx.fillText('🔊', 712, 172);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(143, 166, 179, 0.55)';
+  ctx.font = '500 24px "SF Mono", ui-monospace, monospace';
+  ctx.fillText('TRIGGER / CLICK TO HEAR', 384, 342);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: true });
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(0.62, 0.323, 1);
+  sprite.userData.dispose = () => { texture.dispose(); material.dispose(); };
+  return sprite;
+}
+
+function fitModel(object, target) {
+  const box = new THREE.Box3().setFromObject(object);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  const max = Math.max(size.x, size.y, size.z) || 1;
+  object.scale.setScalar(target / max);
+  box.setFromObject(object);
+  const center = new THREE.Vector3();
+  box.getCenter(center);
+  object.position.x -= center.x;
+  object.position.z -= center.z;
+  object.position.y -= box.min.y;
+}
+
+function procedural(asset) {
+  const color = asset?.color || '#37e6c4';
+  const material = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.05 });
+  const shape = asset?.shape || 'sphere';
+  let mesh;
+  if (shape === 'box') mesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), material);
+  else if (shape === 'cylinder') mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1, 20), material);
+  else if (shape === 'cone') mesh = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1, 20), material);
+  else mesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 24, 16), material);
+  const group = new THREE.Group();
+  group.add(mesh);
+  group.userData.owned = true;
+  return group;
+}
+
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.crossOrigin = 'anonymous';
+    image.onload = () => resolve(image);
+    image.onerror = reject;
+    image.src = url;
+  });
+}
+
+function cleanTransform(transform) {
+  const t = transform || {};
+  const pos = Array.isArray(t.position) ? t.position : null;
+  const rot = Array.isArray(t.rotation) ? t.rotation : null;
+  const scale = Number(t.scale);
+  return {
+    position: pos && pos.length === 3 && pos.every(Number.isFinite) ? pos.map(Number) : null,
+    rotation: rot && rot.length === 3 && rot.every(Number.isFinite) ? rot.map(Number) : [0, 0, 0],
+    scale: Number.isFinite(scale) ? THREE.MathUtils.clamp(scale, 0.05, 20) : 1,
+  };
+}
+
+export class World {
+  constructor(canvas, callbacks = {}) {
+    this.callbacks = callbacks;
+    this.roomId = null;
+    this.records = [];
+    this.selected = null;
+    this.placement = null;
+    this.spatialTiles = [];
+    this.spatialGroup = null;
+    this.spatialPick = null;
+    this.grabbed = null;
+    this.voiceController = null;
+    this.statusTimer = 0;
+    this.lastFrame = 0;
+    this.pendingAlign = false;
+    this.placementToken = 0;
+
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.xr.enabled = true;
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(BG.kitchen);
+
+    this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.03, 80);
+    this.camera.position.set(0, 1.65, 1.7);
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.02).texture;
+
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enablePan = false;
+    this.controls.minDistance = 0.8;
+    this.controls.maxDistance = 14;
+    this.controls.maxPolarAngle = Math.PI * 0.495;
+    this.controls.update();
+
+    this.scene.add(new THREE.HemisphereLight(0xcfeaff, 0x2a1f16, 1.45));
+    const key = new THREE.DirectionalLight(0xfff2dd, 2.1);
+    key.position.set(3, 6, 4);
+    this.scene.add(key);
+    const fill = new THREE.PointLight(ACCENT, 10, 8, 2);
+    fill.position.set(-3, 2.4, -1.5);
+    this.scene.add(fill);
+
+    this.palaceRoot = new THREE.Group();
+    this.scene.add(this.palaceRoot);
+    this.objectRoot = new THREE.Group();
+    this.palaceRoot.add(this.objectRoot);
+
+    this.reticle = new THREE.Mesh(
+      new THREE.RingGeometry(0.13, 0.16, 40),
+      new THREE.MeshBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+    );
+    this.reticle.rotation.x = -Math.PI / 2;
+    this.reticle.visible = false;
+    this.scene.add(this.reticle);
+
+    this.selectionRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.22, 0.26, 40),
+      new THREE.MeshBasicMaterial({ color: 0xffcf6b, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+    );
+    this.selectionRing.rotation.x = -Math.PI / 2;
+    this.selectionRing.visible = false;
+    this.scene.add(this.selectionRing);
+
+    this.loader = new GLTFLoader();
+    this.gltfCache = new Map();
+    this.raycaster = new THREE.Raycaster();
+    this.pointer = new THREE.Vector2();
+    this.down = null;
+    this.keys = new Set();
+
+    this.transform = new TransformControls(this.camera, this.renderer.domElement);
+    this.transform.setSize(0.9);
+    this.transform.addEventListener('dragging-changed', (event) => {
+      this.controls.enabled = !event.value;
+    });
+    this.transform.addEventListener('objectChange', () => {
+      if (this.selected) this.syncRecord(this.selected);
+    });
+    this.scene.add(this.transform.getHelper());
+
+    this.buildStatusPanel();
+    this.bindPointer();
+    this.setupXR();
+    this.setRoom('kitchen');
+
+    window.addEventListener('resize', () => this.resize());
+    window.addEventListener('keydown', (e) => this.keys.add(e.key.toLowerCase()));
+    window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+    this.resize();
+    this.renderer.setAnimationLoop((time) => this.tick(time));
+  }
+
+  // ---------- rooms ----------
+
+  isPresenting() {
+    return this.renderer.xr.isPresenting;
+  }
+
+  setRoom(id) {
+    const nextId = ROOMS[id] ? id : 'kitchen';
+    if (this.roomId === nextId && this.room) {
+      this.refreshVisibility();
+      this.callbacks.onRoom?.(this.roomId);
+      return;
+    }
+    const old = this.room?.group;
+    if (old) {
+      this.palaceRoot.remove(old);
+      // Room geometry is built fresh for each room; materials are shared from
+      // a module cache and must not be disposed here.
+      old.traverse((child) => { if (child.geometry) child.geometry.dispose(); });
+    }
+
+    const built = buildRoom(nextId);
+    this.room = built;
+    this.roomId = built.preset.id;
+    this.palaceRoot.add(built.group);
+
+    this.scene.background = new THREE.Color(BG[this.roomId] || BG.kitchen);
+    this.scene.fog = this.roomId === 'zoo' ? new THREE.Fog(BG.zoo, 10, 32) : null;
+
+    this.deselect();
+    this.cancelPlacement();
+    this.hideSpatialResults();
+    this.refreshVisibility();
+
+    if (this.renderer.xr.isPresenting) {
+      this.pendingAlign = true;
+      this.tryAlignRoom();
+    } else {
+      this.resetView();
+    }
+
+    this.setStatus(`${built.preset.emoji} ${built.preset.label}: ${built.preset.hint}`, 'ready');
+    this.callbacks.onRoom?.(this.roomId);
+  }
+
+  cycleRoom(direction = 1) {
+    const index = ROOM_ORDER.indexOf(this.roomId);
+    const next = ROOM_ORDER[(index + direction + ROOM_ORDER.length) % ROOM_ORDER.length];
+    this.setRoom(next);
+    return next;
+  }
+
+  resetView() {
+    const { spawn, size } = this.room.preset;
+    this.palaceRoot.position.set(0, 0, 0);
+    this.palaceRoot.rotation.set(0, 0, 0);
+    this.camera.position.set(spawn.x, 1.65, spawn.z);
+    this.controls.target.set(0, 1.15, Math.min(0, -size.d / 4));
+    this.controls.maxDistance = Math.max(8, size.w * 1.6);
+    this.controls.update();
+  }
+
+  headWorldPosition() {
+    const cam = this.renderer.xr.getCamera();
+    const pos = new THREE.Vector3();
+    cam.getWorldPosition(pos);
+    return pos;
+  }
+
+  tryAlignRoom() {
+    if (!this.pendingAlign) return;
+    const pos = this.headWorldPosition();
+    if (!Number.isFinite(pos.x) || !Number.isFinite(pos.z)) return;
+    // Ignore the identity pose the runtime reports before tracking settles.
+    if (Math.abs(pos.x) + Math.abs(pos.y) + Math.abs(pos.z) < 0.02) return;
+    this.alignRoomToUser(pos);
+    this.pendingAlign = false;
+  }
+
+  alignRoomToUser(position) {
+    const cam = this.renderer.xr.getCamera();
+    const pos = position || this.headWorldPosition();
+    const dir = new THREE.Vector3();
+    cam.getWorldDirection(dir);
+    dir.y = 0;
+    if (dir.lengthSq() < 0.001) dir.set(0, 0, -1);
+    dir.normalize();
+    const yaw = Math.atan2(-dir.x, -dir.z);
+    const { spawn } = this.room.preset;
+    const local = new THREE.Vector3(spawn.x, 0, spawn.z).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+    this.palaceRoot.rotation.set(0, yaw, 0);
+    this.palaceRoot.position.set(pos.x - local.x, 0, pos.z - local.z);
+  }
+
+  refreshVisibility() {
+    for (const record of this.records) record.group.visible = record.room === this.roomId;
+  }
+
+  // ---------- objects ----------
+
+  baseSize(item) {
+    return baseSizeFor(item.query || item.asset?.name, item.asset?.kind);
+  }
+
+  async loadModel(asset) {
+    if (asset?.url) {
+      if (!this.gltfCache.has(asset.url)) {
+        this.gltfCache.set(asset.url, this.loader.loadAsync(asset.url).then((gltf) => gltf.scene));
+      }
+      try {
+        return (await this.gltfCache.get(asset.url)).clone(true);
+      } catch (err) {
+        console.warn('glTF load failed; using stand-in', err);
+      }
+    }
+    return procedural(asset);
+  }
+
+  defaultPoint() {
+    const cam = this.renderer.xr.isPresenting ? this.renderer.xr.getCamera() : this.camera;
+    const pos = new THREE.Vector3();
+    cam.getWorldPosition(pos);
+    const dir = new THREE.Vector3();
+    cam.getWorldDirection(dir);
+    dir.y = 0;
+    if (dir.lengthSq() < 0.001) dir.set(0, 0, -1);
+    dir.normalize();
+    const point = pos.clone().addScaledVector(dir, 1.6);
+    this.raycaster.camera = cam;
+    this.raycaster.set(new THREE.Vector3(point.x, 6, point.z), new THREE.Vector3(0, -1, 0));
+    const hit = this.intersectSurfaces(this.raycaster);
+    if (hit) point.copy(hit.point);
+    point.y += 0.005;
+    return this.palaceRoot.worldToLocal(point);
+  }
+
+  async addObject(input, { select = false } = {}) {
+    const item = {
+      query: String(input.query || input.asset?.name || 'object').slice(0, 120),
+      asset: input.asset || {},
+      vocab: input.vocab || null,
+      room: ROOMS[input.room] ? input.room : this.roomId,
+      transform: cleanTransform(input.transform),
+    };
+
+    const group = new THREE.Group();
+    const model = await this.loadModel(item.asset);
+    fitModel(model, this.baseSize(item));
+    group.add(model);
+
+    const label = makeLabel({
+      english: item.query || item.asset?.name,
+      hindi: item.vocab?.word,
+      roman: item.vocab?.roman,
+      gloss: item.vocab?.gloss,
+    });
+    label.userData.speak = item.vocab?.word || item.query || item.asset?.name || '';
+    group.add(label);
+
+    const transform = item.transform;
+    group.position.fromArray(transform.position || this.defaultPoint().toArray());
+    group.rotation.fromArray(transform.rotation || [0, 0, 0]);
+    group.scale.setScalar(transform.scale);
+
+    const record = {
+      group, model, label, item, room: item.room,
+      labelHeight: 0.2 + this.baseSize(item) * 0.62,
+      ownedModel: Boolean(model.userData?.owned),
+    };
+    group.userData.record = record;
+    this.records.push(record);
+    this.objectRoot.add(group);
+    this.syncRecord(record, { notify: false });
+    this.refreshVisibility();
+
+    if (select) this.select(record);
+    return record;
+  }
+
+  syncRecord(record, { notify = true } = {}) {
+    const s = record.group.scale;
+    const sx = Math.max(0.001, s.x);
+    const sy = Math.max(0.001, s.y);
+    record.label.scale.set(0.62 / sx, 0.323 / sy, 1);
+    record.label.position.set(0, record.labelHeight / sy, 0);
+    record.item.transform = {
+      position: record.group.position.toArray(),
+      rotation: [record.group.rotation.x, record.group.rotation.y, record.group.rotation.z],
+      scale: s.x,
+    };
+    if (notify) this.callbacks.onTransform?.(record);
+  }
+
+  select(record) {
+    if (!record) return;
+    this.selected = record;
+    this.transform.attach(record.group);
+    this.transform.enabled = !this.renderer.xr.isPresenting;
+    this.transform.getHelper().visible = !this.renderer.xr.isPresenting;
+    this.selectionRing.visible = true;
+    this.setStatus(`${record.item.query || 'Object'} selected. Use the toolbar, or the left stick to rotate and the right stick to scale.`, 'ready');
+    this.callbacks.onSelection?.(record);
+  }
+
+  deselect() {
+    const had = Boolean(this.selected);
+    this.selected = null;
+    this.transform.detach();
+    this.transform.getHelper().visible = false;
+    this.selectionRing.visible = false;
+    if (had) this.callbacks.onSelection?.(null);
+  }
+
+  selectMode(mode) {
+    if (['translate', 'rotate', 'scale'].includes(mode)) {
+      this.transform.setMode(mode);
+      this.transform.enabled = !this.renderer.xr.isPresenting;
+      if (!this.renderer.xr.isPresenting) this.transform.getHelper().visible = Boolean(this.selected);
+      this.setStatus(`Tool: ${mode}.`, 'ready');
+      this.callbacks.onMode?.(mode);
+    }
+  }
+
+  scaleSelected(factor) {
+    if (!this.selected) return null;
+    const next = THREE.MathUtils.clamp(this.selected.group.scale.x * factor, 0.08, 12);
+    this.selected.group.scale.setScalar(next);
+    this.syncRecord(this.selected);
+    return next;
+  }
+
+  rotateSelected(degrees) {
+    if (!this.selected) return null;
+    this.selected.group.rotation.y += THREE.MathUtils.degToRad(degrees);
+    this.syncRecord(this.selected);
+    return this.selected.group.rotation.y;
+  }
+
+  disposeRecordResources(record) {
+    // Labels and procedural stand-ins own their GPU resources. glTF clones share
+    // cached geometry/materials and must be left alone.
+    record.label?.userData?.dispose?.();
+    if (record.ownedModel) {
+      record.model.traverse((child) => {
+        if (child.geometry) child.geometry.dispose();
+        if (child.material) {
+          if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+          else child.material.dispose();
+        }
+      });
+    }
+  }
+
+  removeRecord(record) {
+    if (!record) return null;
+    if (this.selected === record) this.deselect();
+    this.records = this.records.filter((r) => r !== record);
+    this.objectRoot.remove(record.group);
+    this.disposeRecordResources(record);
+    this.callbacks.onDelete?.(record);
+    return record;
+  }
+
+  lastRecord() {
+    for (let i = this.records.length - 1; i >= 0; i--) {
+      if (this.records[i].room === this.roomId) return this.records[i];
+    }
+    return null;
+  }
+
+  deleteSelected() {
+    if (!this.selected) return null;
+    const record = this.removeRecord(this.selected);
+    this.setStatus('Object deleted.', 'ready');
+    return record;
+  }
+
+  clearCurrentRoom() {
+    const doomed = this.records.filter((r) => r.room === this.roomId);
+    this.deselect();
+    for (const record of doomed) this.removeRecord(record);
+    this.setStatus('Room cleared.', 'ready');
+    return doomed.length;
+  }
+
+  // ---------- placement ----------
+
+  updatePlacementFromRay(ray) {
+    if (!this.placement) return false;
+    const hit = this.intersectSurfaces(ray);
+    if (!hit) return false;
+    const local = this.palaceRoot.worldToLocal(hit.point.clone());
+    this.placement.group.position.copy(local);
+    this.reticle.position.copy(hit.point).add(new THREE.Vector3(0, 0.008, 0));
+    return true;
+  }
+
+  async beginPlacement(candidate) {
+    this.cancelPlacement();
+    const token = ++this.placementToken;
+    const ghost = new THREE.Group();
+    const model = await this.loadModel(candidate.asset);
+    if (token !== this.placementToken) {
+      if (model.userData?.owned) {
+        model.traverse((child) => {
+          if (child.geometry) child.geometry.dispose();
+          if (child.material) {
+            if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+            else child.material.dispose();
+          }
+        });
+      }
+      return;
+    }
+    fitModel(model, this.baseSize(candidate));
+    const ghostMaterials = [];
+    model.traverse((child) => {
+      if (!child.isMesh) return;
+      const ghostify = (m) => {
+        const clone = m.clone();
+        clone.transparent = true;
+        clone.opacity = 0.55;
+        clone.depthWrite = false;
+        ghostMaterials.push(clone);
+        return clone;
+      };
+      child.material = Array.isArray(child.material)
+        ? child.material.map(ghostify)
+        : ghostify(child.material);
+    });
+    ghost.add(model);
+    ghost.position.copy(this.defaultPoint());
+    this.palaceRoot.add(ghost);
+    this.placement = {
+      candidate: { ...candidate },
+      group: ghost,
+      materials: ghostMaterials,
+      ownedModel: Boolean(model.userData?.owned),
+    };
+    this.reticle.visible = true;
+    if (!this.renderer.xr.isPresenting) this.updatePlacementFromPointer();
+    this.setStatus('Move the pointer to choose a spot, then click (or trigger) to place. Esc cancels.', 'busy');
+  }
+
+  cleanupGhost() {
+    if (!this.placement) return;
+    this.placementToken++;
+    this.palaceRoot.remove(this.placement.group);
+    for (const material of this.placement.materials || []) material.dispose();
+    if (this.placement.ownedModel) {
+      this.placement.group.traverse((child) => { if (child.geometry) child.geometry.dispose(); });
+    }
+    this.placement = null;
+    this.reticle.visible = false;
+  }
+
+  cancelPlacement() {
+    this.cleanupGhost();
+  }
+
+  updatePlacementFromPointer() {
+    if (!this.placement) return;
+    this.raycaster.camera = this.camera;
+    this.updateRayFromPointer();
+    this.updatePlacementFromRay(this.raycaster);
+  }
+
+  async confirmPlacement() {
+    if (!this.placement) return null;
+    const { candidate, group } = this.placement;
+    const transform = {
+      position: group.position.toArray(),
+      rotation: [0, 0, 0],
+      scale: 1,
+    };
+    this.cleanupGhost();
+    const record = await this.addObject({ ...candidate, transform }, { select: true });
+    this.callbacks.onPlace?.(record);
+    this.setStatus(`${record.item.query || 'Object'} placed.`, 'ready');
+    return record;
+  }
+
+  // ---------- spatial results (XR picker) ----------
+
+  async showSpatialResults(results, onPick) {
+    this.hideSpatialResults();
+    if (!this.renderer.xr.isPresenting) return;
+    const group = new THREE.Group();
+    this.scene.add(group);
+    const cam = this.renderer.xr.getCamera();
+    const pos = new THREE.Vector3();
+    cam.getWorldPosition(pos);
+    const dir = new THREE.Vector3();
+    cam.getWorldDirection(dir);
+    dir.y = 0;
+    if (dir.lengthSq() < 0.001) dir.set(0, 0, -1);
+    dir.normalize();
+    group.position.copy(pos).addScaledVector(dir, 1.25);
+    group.position.y = pos.y - 0.04;
+    group.lookAt(pos.x, group.position.y, pos.z);
+
+    const cols = 3;
+    const width = 0.42;
+    const height = 0.54;
+    const gapX = 0.06;
+    const gapY = 0.08;
+    const totalW = cols * width + (cols - 1) * gapX;
+    const rows = Math.ceil(results.slice(0, 6).length / cols);
+
+    results.slice(0, 6).forEach((result, i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const x = -totalW / 2 + width / 2 + col * (width + gapX);
+      const y = ((rows - 1) / 2 - row) * (height + gapY);
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(width, height),
+        new THREE.MeshBasicMaterial({ color: '#111a22' }),
+      );
+      mesh.position.set(x, y, 0);
+      mesh.userData.result = result;
+      group.add(mesh);
+      this.spatialTiles.push(mesh);
+      this.paintSpatialCard(mesh, result).catch(() => {});
+    });
+
+    this.spatialGroup = group;
+    this.spatialPick = onPick;
+    this.setStatus('Point at a result and press the trigger to pick it up.', 'ready');
+  }
+
+  async paintSpatialCard(mesh, result) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 656;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#0b131b';
+    ctx.fillRect(0, 0, 512, 656);
+    ctx.fillStyle = 'rgba(55, 230, 196, 0.12)';
+    ctx.fillRect(0, 0, 512, 430);
+
+    let image = null;
+    try { image = await loadImage(thumbUrl(result.thumb)); } catch { /* no thumb */ }
+    if (image) {
+      const scale = Math.min(512 / image.width, 430 / image.height);
+      const w = image.width * scale;
+      const h = image.height * scale;
+      ctx.drawImage(image, (512 - w) / 2, (430 - h) / 2, w, h);
+    } else {
+      ctx.fillStyle = 'rgba(55, 230, 196, 0.5)';
+      ctx.font = '700 120px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText((result.name || '?').slice(0, 1).toUpperCase(), 256, 270);
+    }
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#e9f6ff';
+    ctx.font = '600 30px system-ui, sans-serif';
+    const words = String(result.name || 'Object').split(' ');
+    const lines = [];
+    let line = '';
+    for (const word of words) {
+      if ((line + ' ' + word).trim().length > 26 && line) { lines.push(line.trim()); line = word; }
+      else line += ' ' + word;
+    }
+    if (line.trim()) lines.push(line.trim());
+    lines.slice(0, 2).forEach((text, i) => ctx.fillText(text, 24, 480 + i * 36, 464));
+
+    ctx.fillStyle = '#8ff2dd';
+    ctx.font = '500 22px "SF Mono", ui-monospace, monospace';
+    ctx.fillText(`${result.license || 'free'} · ${result.providerLabel || result.provider || ''}`, 24, 586, 464);
+    ctx.fillStyle = 'rgba(143, 166, 179, 0.8)';
+    ctx.font = '500 20px "SF Mono", ui-monospace, monospace';
+    ctx.fillText('POINT + TRIGGER TO PICK UP', 24, 626, 464);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    mesh.material.dispose();
+    mesh.material = new THREE.MeshBasicMaterial({ map: texture });
+    mesh.userData.texture = texture;
+  }
+
+  hideSpatialResults() {
+    if (this.spatialGroup) {
+      this.scene.remove(this.spatialGroup);
+      for (const tile of this.spatialTiles) {
+        tile.material?.map?.dispose();
+        tile.material?.dispose();
+        tile.geometry?.dispose();
+      }
+    }
+    this.spatialGroup = null;
+    this.spatialTiles = [];
+    this.spatialPick = null;
+  }
+
+  // ---------- input ----------
+
+  bindPointer() {
+    const canvas = this.renderer.domElement;
+    canvas.addEventListener('pointermove', (event) => {
+      this.updatePointer(event);
+      if (this.placement) this.updatePlacementFromPointer();
+    });
+    canvas.addEventListener('pointerdown', (event) => {
+      this.down = { x: event.clientX, y: event.clientY };
+    });
+    canvas.addEventListener('pointerup', (event) => {
+      if (!this.down) return;
+      const moved = Math.hypot(event.clientX - this.down.x, event.clientY - this.down.y);
+      this.down = null;
+      if (moved > 6 || this.transform.dragging) return;
+      this.updatePointer(event);
+      this.handleClick();
+    });
+    canvas.addEventListener('wheel', (event) => {
+      if (!this.selected || this.renderer.xr.isPresenting) return;
+      if (!event.altKey) return;
+      event.preventDefault();
+      this.scaleSelected(event.deltaY > 0 ? 0.92 : 1.08);
+    }, { passive: false });
+  }
+
+  updatePointer(event) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  }
+
+  updateRayFromPointer() {
+    this.raycaster.camera = this.camera;
+    this.raycaster.setFromCamera(this.pointer, this.camera);
+  }
+
+  intersectSurfaces(raycaster) {
+    if (!this.room) return null;
+    const hits = raycaster.intersectObjects(this.room.surfaces, false);
+    return hits[0] || null;
+  }
+
+  currentGroups() {
+    return this.records.filter((r) => r.room === this.roomId).map((r) => r.group);
+  }
+
+  pickRecord(raycaster) {
+    const hits = raycaster.intersectObjects(this.currentGroups(), true);
+    for (const hit of hits) {
+      let node = hit.object;
+      while (node && !node.userData.record) node = node.parent;
+      if (node?.userData.record) return node.userData.record;
+    }
+    return null;
+  }
+
+  pickLabel(raycaster) {
+    const labels = this.records.filter((r) => r.room === this.roomId).map((r) => r.label);
+    if (!labels.length) return null;
+    raycaster.camera = this.renderer.xr.isPresenting ? this.renderer.xr.getCamera() : this.camera;
+    const hits = raycaster.intersectObjects(labels, false);
+    for (const hit of hits) {
+      if (hit.object.isSprite && hit.object.userData.speak) return hit.object;
+    }
+    return null;
+  }
+
+  pickSpatial(raycaster) {
+    if (!this.spatialTiles.length) return null;
+    const hits = raycaster.intersectObjects(this.spatialTiles, false);
+    return hits[0]?.object || null;
+  }
+
+  pickSpatialAndDispatch(raycaster) {
+    const tile = this.pickSpatial(raycaster);
+    if (!tile?.userData.result) return false;
+    const result = tile.userData.result;
+    // Capture the callback before hiding, because hide clears it.
+    const pick = this.spatialPick;
+    this.hideSpatialResults();
+    pick?.(result);
+    return true;
+  }
+
+  handleClick() {
+    if (this.placement) {
+      this.confirmPlacement();
+      return;
+    }
+    this.updateRayFromPointer();
+    if (this.pickSpatialAndDispatch(this.raycaster)) return;
+    const label = this.pickLabel(this.raycaster);
+    if (label) {
+      this.callbacks.onSpeak?.(label.userData.speak, 'label');
+      return;
+    }
+    const record = this.pickRecord(this.raycaster);
+    if (record) {
+      this.select(record);
+      return;
+    }
+    this.deselect();
+  }
+
+  // ---------- XR ----------
+
+  setupXR() {
+    const slot = document.getElementById('vr-slot');
+    if (slot) slot.appendChild(VRButton.createButton(this.renderer));
+
+    this.renderer.xr.addEventListener('sessionstart', () => {
+      this.hideSpatialResults();
+      this.controls.enabled = false;
+      this.transform.enabled = false;
+      this.transform.getHelper().visible = false;
+      this.pendingAlign = true;
+      this.tryAlignRoom();
+      this.setStatus('Point at a surface and press the trigger to place. Hold the trigger on empty space to talk.', 'ready');
+    });
+    this.renderer.xr.addEventListener('sessionend', () => {
+      this.pendingAlign = false;
+      this.hideSpatialResults();
+      this.controls.enabled = true;
+      this.transform.enabled = true;
+      this.resetView();
+      if (this.selected) {
+        this.transform.attach(this.selected.group);
+        this.transform.getHelper().visible = true;
+      }
+      this.setStatus('Back on desktop.', 'ready');
+    });
+
+    for (let i = 0; i < 2; i++) {
+      const controller = this.renderer.xr.getController(i);
+      controller.addEventListener('selectstart', (event) => this.onSelectStart(event));
+      controller.addEventListener('selectend', () => this.onSelectEnd());
+      controller.addEventListener('squeezestart', (event) => this.onSqueezeStart(event));
+      controller.addEventListener('squeezeend', () => { this.grabbed = null; });
+      const geometry = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1),
+      ]);
+      const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({
+        color: ACCENT, transparent: true, opacity: 0.5,
+      }));
+      line.scale.z = 0.8;
+      controller.add(line);
+      this.scene.add(controller);
+    }
+  }
+
+  controllerRay(controller) {
+    const matrix = new THREE.Matrix4().identity().extractRotation(controller.matrixWorld);
+    this.raycaster.camera = this.renderer.xr.getCamera();
+    this.raycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
+    this.raycaster.ray.direction.set(0, 0, -1).applyMatrix4(matrix);
+    return this.raycaster;
+  }
+
+  onSelectStart(event) {
+    const controller = event.target;
+    const ray = this.controllerRay(controller);
+
+    if (this.pickSpatialAndDispatch(ray)) return;
+
+    if (this.placement) {
+      if (this.intersectSurfaces(ray)) {
+        this.updatePlacementFromRay(ray);
+        this.confirmPlacement();
+        return;
+      }
+    }
+
+    const label = this.pickLabel(ray);
+    if (label) {
+      this.callbacks.onSpeak?.(label.userData.speak, 'label');
+      return;
+    }
+
+    const record = this.pickRecord(ray);
+    if (record) {
+      this.select(record);
+      this.setStatus('Selected. Left stick rotates, right stick scales, squeeze grabs.', 'ready');
+      return;
+    }
+
+    this.voiceController = controller;
+    this.callbacks.onSelectStart?.(controller);
+  }
+
+  onSelectEnd() {
+    if (this.voiceController) {
+      this.voiceController = null;
+      this.callbacks.onSelectEnd?.();
+    }
+  }
+
+  onSqueezeStart(event) {
+    const ray = this.controllerRay(event.target);
+    const record = this.pickRecord(ray);
+    if (!record) return;
+    this.select(record);
+    const pos = new THREE.Vector3();
+    record.group.getWorldPosition(pos);
+    this.grabbed = {
+      record,
+      controller: event.target,
+      distance: Math.max(0.4, ray.ray.origin.distanceTo(pos)),
+    };
+    this.setStatus('Grabbed. Move your hand; release to drop.', 'busy');
+  }
+
+  updateXRControls(dt) {
+    if (!this.renderer.xr.isPresenting) return;
+
+    if (this.pendingAlign) this.tryAlignRoom();
+
+    if (this.placement) {
+      const controller = this.renderer.xr.getController(0);
+      if (controller) this.updatePlacementFromRay(this.controllerRay(controller));
+    }
+
+    if (this.grabbed) {
+      const ray = this.controllerRay(this.grabbed.controller);
+      const point = ray.ray.origin.clone().addScaledVector(ray.ray.direction, this.grabbed.distance);
+      this.grabbed.record.group.position.copy(this.palaceRoot.worldToLocal(point));
+      this.syncRecord(this.grabbed.record);
+    }
+
+    if (!this.selected) return;
+    const left = this.renderer.xr.getController(0)?.gamepad;
+    const right = this.renderer.xr.getController(1)?.gamepad;
+    if (left?.axes) {
+      const ax = left.axes[2] ?? 0;
+      if (Math.abs(ax) > 0.18) {
+        this.selected.group.rotation.y += ax * dt * 2.2;
+        this.syncRecord(this.selected);
+      }
+    }
+    if (right?.axes) {
+      const ay = right.axes[3] ?? 0;
+      if (Math.abs(ay) > 0.18) {
+        this.scaleSelected(1 - ay * dt * 1.8);
+      }
+    }
+  }
+
+  // ---------- status panel ----------
+
+  buildStatusPanel() {
+    this.panelCanvas = document.createElement('canvas');
+    this.panelCanvas.width = 1024;
+    this.panelCanvas.height = 384;
+    this.panelTexture = new THREE.CanvasTexture(this.panelCanvas);
+    this.panelTexture.colorSpace = THREE.SRGBColorSpace;
+    this.panelMaterial = new THREE.MeshBasicMaterial({ map: this.panelTexture, transparent: true });
+    this.panel = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.41), this.panelMaterial);
+    this.panel.visible = false;
+    this.scene.add(this.panel);
+  }
+
+  setStatus(message, tone = 'ready') {
+    this.statusMessage = message;
+    this.statusTone = tone;
+    if (!this.renderer.xr.isPresenting) return;
+    const ctx = this.panelCanvas.getContext('2d');
+    const { width: w, height: h } = this.panelCanvas;
+    ctx.clearRect(0, 0, w, h);
+    const accent = tone === 'listening' ? '#ffcf6b' : tone === 'error' ? '#ff7a6b' : tone === 'busy' ? '#8fd8ff' : '#37e6c4';
+    ctx.fillStyle = 'rgba(7, 12, 18, 0.92)';
+    ctx.beginPath();
+    ctx.roundRect(8, 8, w - 16, h - 16, 46);
+    ctx.fill();
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.fillStyle = '#e9f6ff';
+    ctx.font = '500 38px system-ui, sans-serif';
+    const words = String(message || '').split(' ');
+    const lines = [];
+    let line = '';
+    for (const word of words) {
+      if ((line + ' ' + word).trim().length > 44 && line) { lines.push(line.trim()); line = word; }
+      else line += ' ' + word;
+    }
+    if (line.trim()) lines.push(line.trim());
+    lines.slice(0, 3).forEach((text, i) => ctx.fillText(text, 44, 110 + i * 50, w - 88));
+    ctx.fillStyle = accent;
+    ctx.font = '600 26px "SF Mono", ui-monospace, monospace';
+    ctx.fillText(`${ROOMS[this.roomId]?.label || ''}  ·  ${this.selected ? 'SELECTED' : 'READY'}`, 44, h - 44);
+    this.panelTexture.needsUpdate = true;
+
+    const pos = this.headWorldPosition();
+    if (!Number.isFinite(pos.x)) return;
+    const cam = this.renderer.xr.getCamera();
+    const dir = new THREE.Vector3();
+    cam.getWorldDirection(dir);
+    dir.y = 0;
+    if (dir.lengthSq() < 0.001) dir.set(0, 0, -1);
+    dir.normalize();
+    this.panel.position.copy(pos).addScaledVector(dir, 1.15);
+    this.panel.position.y = pos.y - 0.28;
+    this.panel.lookAt(pos.x, this.panel.position.y, pos.z);
+    this.panel.visible = true;
+    clearTimeout(this.statusTimer);
+    this.statusTimer = setTimeout(() => { this.panel.visible = false; }, 7000);
+  }
+
+  // ---------- render ----------
+
+  resize() {
+    this.camera.aspect = window.innerWidth / window.innerHeight;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  tick(timeMs) {
+    const now = (timeMs || 0) / 1000;
+    const dt = Math.min(0.05, now - (this.lastFrame || now));
+    this.lastFrame = now;
+
+    if (this.controls.enabled) this.controls.update();
+    this.updateXRControls(dt);
+
+    if (this.selected?.group) {
+      const world = new THREE.Vector3();
+      this.selected.group.getWorldPosition(world);
+      this.selectionRing.position.set(world.x, world.y + 0.012, world.z);
+      this.selectionRing.scale.setScalar(this.selected.group.scale.x);
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  }
+}
+
+export { ROOMS, ROOM_ORDER };

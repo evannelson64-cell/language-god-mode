@@ -1,0 +1,91 @@
+// One API surface for the Node server and the static GitHub Pages build.
+// The first config request decides which backend to use.
+
+import { runtime } from './runtime.js';
+
+async function request(url, options = {}) {
+  const res = await fetch(url, options);
+  const type = res.headers.get('content-type') || '';
+  const body = type.includes('application/json') ? await res.json() : await res.text();
+  if (!res.ok) {
+    const err = new Error(body?.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    err.body = body;
+    throw err;
+  }
+  return body;
+}
+
+const serverBackend = {
+  config: () => request('/api/config'),
+
+  search: (q, limit = 24) =>
+    request(`/api/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+
+  asset: (result, language = 'hi') => {
+    const params = new URLSearchParams({
+      key: result.key,
+      q: result.name || '',
+      language,
+      page: result.page || '',
+    });
+    return request(`/api/asset?${params}`);
+  },
+
+  label: (q, language = 'hi') =>
+    request(`/api/label?q=${encodeURIComponent(q)}&language=${language}`),
+
+  command: (text, language = 'hi', history = []) =>
+    request('/api/command', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text, language, history }),
+    }),
+
+  transcribe: (blob, ext = 'webm') =>
+    request(`/api/asr?ext=${encodeURIComponent(ext)}`, {
+      method: 'POST',
+      headers: { 'content-type': blob.type || 'audio/webm' },
+      body: blob,
+    }),
+
+  loadPalace: (id = 'demo') => request(`/api/palace/${id}`),
+
+  savePalace: (palace) =>
+    request(`/api/palace/${palace.id || 'demo'}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(palace),
+    }),
+};
+
+let backendPromise = null;
+
+function getBackend() {
+  if (!backendPromise) {
+    backendPromise = (async () => {
+      try {
+        const config = await serverBackend.config();
+        return { config: async () => config, ...serverBackend };
+      } catch {
+        // GitHub Pages (and any static host) has no /api. Use the browser.
+        runtime.static = true;
+        const { staticBackend } = await import('./backend-static.js');
+        return staticBackend;
+      }
+    })();
+  }
+  return backendPromise;
+}
+
+export const api = {
+  config: async () => (await getBackend()).config(),
+  search: async (q, limit) => (await getBackend()).search(q, limit),
+  asset: async (result, language) => (await getBackend()).asset(result, language),
+  label: async (q, language) => (await getBackend()).label(q, language),
+  command: async (text, language, history) => (await getBackend()).command(text, language, history),
+  transcribe: async (blob, ext) => (await getBackend()).transcribe(blob, ext),
+  loadPalace: async (id) => (await getBackend()).loadPalace(id),
+  savePalace: async (palace) => (await getBackend()).savePalace(palace),
+  isStatic: () => runtime.static,
+};

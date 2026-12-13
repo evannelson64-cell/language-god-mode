@@ -1,0 +1,13 @@
+node_modules/
+.env
+.DS_Store
+*.log
+
+# Downloaded models and textures (large, reproducible from the providers)
+assets/cache/
+server/tmp/
+test-results/
+
+# Drop-in models stay local; keep the folder itself
+assets/library/*
+!assets/library/.gitkeep

@@ -1,0 +1,20 @@
+{
+  "name": "language-god-mode",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Speak a memory palace into existence: search free 3D models, place them in WebXR, and label them in the language you are learning.",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "dev": "node --env-file-if-exists=.env --watch server/index.js",
+    "build:pages": "node scripts/build-pages.js",
+    "refresh:polyhaven": "node scripts/refresh-polyhaven.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "engines": {
+    "node": ">=22.9"
+  }
+}

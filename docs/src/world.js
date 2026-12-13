@@ -956,7 +956,7 @@ export class World {
   xrGamepad(hand) {
     const session = this.renderer.xr.getSession();
     if (session) {
-      const source = session.inputSources?.find((s) => s.handedness === hand);
+      const source = Array.from(session.inputSources || []).find((s) => s.handedness === hand);
       if (source?.gamepad) return source.gamepad;
     }
     const index = hand === 'left' ? 0 : 1;

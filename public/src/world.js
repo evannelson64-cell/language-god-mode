@@ -867,20 +867,6 @@ export class World {
       optionalFeatures: ['local-floor', 'bounded-floor']
     }));
 
-    // WebXR layers (XRProjectionLayer) has shipped all-black frames on some
-    // Quest Browser builds. Prefer the older baseLayer path, which is the most
-    // widely tested one. Strip 'layers' from any subsequent session requests.
-    const xr = navigator.xr;
-    if (xr?.requestSession) {
-      try {
-        const original = xr.requestSession.bind(xr);
-        xr.requestSession = (mode, init = {}) => original(mode, {
-          ...init,
-          optionalFeatures: (init.optionalFeatures || []).filter((feature) => feature !== 'layers'),
-        });
-      } catch { /* keep the browser default */ }
-    }
-
     this.renderer.xr.addEventListener('sessionstart', () => {
       this.hideSpatialResults();
       this.controls.enabled = false;

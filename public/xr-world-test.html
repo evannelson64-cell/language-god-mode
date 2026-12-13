@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#26343d">
+  <title>WebXR World Class Test</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #26343d; color: white; font: 16px system-ui, sans-serif; }
+    canvas { display: block; width: 100%; height: 100%; }
+    #note { position: fixed; top: 1rem; left: 1rem; padding: .8rem 1rem; background: #101820dd; border-radius: .5rem; }
+    #vr-slot { position: fixed; right: 1rem; bottom: 1rem; }
+    #vr-slot button { position: static !important; background: #147d6d !important; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js",
+        "three/addons/": "./vendor/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="note">App World test: enter VR and look for the Kitchen and red marker.</div>
+  <canvas id="scene"></canvas>
+  <div id="vr-slot"></div>
+  <script type="module">
+    import * as THREE from 'three';
+    import { World } from './src/world.js?v=11';
+
+    const world = new World(document.getElementById('scene'));
+    const marker = new THREE.Mesh(
+      new THREE.BoxGeometry(0.35, 0.35, 0.35),
+      new THREE.MeshBasicMaterial({ color: '#ff1744' }),
+    );
+    marker.position.set(0, 1.4, -1.7);
+    world.scene.add(marker);
+    window.__world = world;
+  </script>
+</body>
+</html>

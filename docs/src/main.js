@@ -1,7 +1,7 @@
-import { World } from './world.js?v=10';
-import { createUI } from './ui.js?v=10';
-import { Voice } from './voice.js?v=10';
-import { api } from './api.js?v=10';
+import { World } from './world.js?v=11';
+import { createUI } from './ui.js?v=11';
+import { Voice } from './voice.js?v=11';
+import { api } from './api.js?v=11';
 
 const params = new URLSearchParams(location.search);
 
@@ -205,7 +205,7 @@ function doRecenter() {
   if (!world) return;
   if (world.isPresenting()) {
     world.recenterXR();
-    world.setStatus('Re-centred on your headset.', 'ready');
+    world.setStatus('Room reset to its starting position.', 'ready');
   } else {
     world.resetView();
     ui.toast('View reset.');

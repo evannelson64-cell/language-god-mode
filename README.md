@@ -110,7 +110,7 @@ not appear.
 | Right stick | Rotate / scale the selected object |
 | Trigger on empty space | Talk, or open **Quick add** when voice is unavailable |
 | Squeeze on an object | Grab and carry it, release to drop |
-| `Recentre` | Re-align the room to your headset |
+| `Recentre` | Reset the room to its starting position |
 
 After a voice search inside VR, the results appear as spatial cards floating in
 front of you. Point at one and pull the trigger to pick it up. The **Quick add**

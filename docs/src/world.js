@@ -312,31 +312,17 @@ export class World {
 
   tryAlignRoom() {
     if (!this.pendingAlign) return;
-    const pos = this.headWorldPosition();
-    if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y) || !Number.isFinite(pos.z)) return;
-    // Ignore the identity pose the runtime reports before tracking settles.
-    // With local-floor the head is ~1.6 m up; never touch Y, or the player can
-    // end up above the open-topped rooms looking into the background.
-    if (Math.abs(pos.x) + Math.abs(pos.y) + Math.abs(pos.z) < 0.02) return;
-    this.alignRoomToUser(pos);
+    this.placeRoomAtReferenceOrigin();
     this.pendingAlign = false;
-    console.info('[xr] aligned room to head', pos.toArray().map((n) => +n.toFixed(2)),
-      'palace', this.palaceRoot.position.toArray().map((n) => +n.toFixed(2)));
   }
 
-  alignRoomToUser(position) {
-    const cam = this.renderer.xr.getCamera();
-    const pos = position || this.headWorldPosition();
-    const dir = new THREE.Vector3();
-    cam.getWorldDirection(dir);
-    dir.y = 0;
-    if (dir.lengthSq() < 0.001) dir.set(0, 0, -1);
-    dir.normalize();
-    const yaw = Math.atan2(-dir.x, -dir.z);
+  placeRoomAtReferenceOrigin() {
     const { spawn } = this.room.preset;
-    const local = new THREE.Vector3(spawn.x, 0, spawn.z).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+    const yaw = spawn.yaw || 0;
+    const local = new THREE.Vector3(spawn.x, 0, spawn.z)
+      .applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     this.palaceRoot.rotation.set(0, yaw, 0);
-    this.palaceRoot.position.set(pos.x - local.x, this.xrHeightOffset, pos.z - local.z);
+    this.palaceRoot.position.set(-local.x, this.xrHeightOffset, -local.z);
   }
 
   refreshVisibility() {

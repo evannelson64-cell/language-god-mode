@@ -22,8 +22,9 @@ function baseSizeFor(query = '', kind = 'prop') {
 }
 
 function thumbUrl(url) {
-  if (!url) return '';
-  return /^https?:\/\//i.test(url) ? `/api/thumb?url=${encodeURIComponent(url)}` : url;
+  // Direct HTTPS thumbnails work on both the Node server and GitHub Pages.
+  // The old /api/thumb proxy does not exist in the static build.
+  return url || '';
 }
 
 function makeLabel({ english, hindi, roman, gloss }) {
@@ -149,6 +150,8 @@ export class World {
     this.lastFrame = 0;
     this.pendingAlign = false;
     this.placementToken = 0;
+    this.eyeHeightFixed = false;
+    this.alignAttempts = 0;
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -157,6 +160,7 @@ export class World {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.xr.enabled = true;
+    this.renderer.xr.setReferenceSpaceType('local-floor');
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(BG.kitchen);
@@ -278,6 +282,8 @@ export class World {
     if (this.renderer.xr.isPresenting) {
       this.playerRig.position.set(0, 0, 0);
       this.playerRig.rotation.set(0, 0, 0);
+      this.eyeHeightFixed = false;
+      this.alignAttempts = 0;
       this.pendingAlign = true;
       this.tryAlignRoom();
     } else {
@@ -310,6 +316,8 @@ export class World {
   recenterXR() {
     this.playerRig.position.set(0, 0, 0);
     this.playerRig.rotation.set(0, 0, 0);
+    this.eyeHeightFixed = false;
+    this.alignAttempts = 0;
     this.pendingAlign = true;
   }
 
@@ -325,7 +333,25 @@ export class World {
     const pos = this.headWorldPosition();
     if (!Number.isFinite(pos.x) || !Number.isFinite(pos.z)) return;
     // Ignore the identity pose the runtime reports before tracking settles.
-    if (Math.abs(pos.x) + Math.abs(pos.y) + Math.abs(pos.z) < 0.02) return;
+    if (Math.abs(pos.x) + Math.abs(pos.y) + Math.abs(pos.z) < 0.02) {
+      // Fall back after ~1.5s so a headset that never reports a pose still
+      // gets a visible room instead of staring into the dark background.
+      this.alignAttempts += 1;
+      if (this.alignAttempts > 90) {
+        this.alignRoomToUser(new THREE.Vector3(0, 1.6, 0));
+        this.pendingAlign = false;
+        this.alignAttempts = 0;
+      }
+      return;
+    }
+    this.alignAttempts = 0;
+    // If the runtime gives a local-floor origin but no floor height yet, the
+    // user would be looking from the floor. Lift the rig once.
+    if (pos.y < 0.5 && !this.eyeHeightFixed) {
+      this.playerRig.position.y = 1.6;
+      this.eyeHeightFixed = true;
+      return;
+    }
     this.alignRoomToUser(pos);
     this.pendingAlign = false;
   }
@@ -866,10 +892,11 @@ export class World {
       this.transform.getHelper().visible = false;
       this.playerRig.position.set(0, 0, 0);
       this.playerRig.rotation.set(0, 0, 0);
+      this.eyeHeightFixed = false;
+      this.alignAttempts = 0;
       this.pendingAlign = true;
       this.tryAlignRoom();
       this.setStatus('Left stick walks. Point at a surface, then press trigger to place. Tap empty space for Quick Add.', 'ready');
-      setTimeout(() => this.callbacks.onSessionStart?.(), 900);
     });
     this.renderer.xr.addEventListener('sessionend', () => {
       this.pendingAlign = false;

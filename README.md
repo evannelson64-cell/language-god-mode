@@ -112,8 +112,8 @@ not appear.
 
 After a voice search inside VR, the results appear as spatial cards floating in
 front of you. Point at one and pull the trigger to pick it up. The **Quick add**
-palette (apple, banana, cake, chair, table, lamp) opens automatically when you
-enter VR and on a trigger tap when the browser has no speech recognition.
+palette (apple, banana, cake, chair, table, lamp) opens from the desktop dock or
+when you tap the trigger on empty space in a browser without speech recognition.
 
 ## Voice
 

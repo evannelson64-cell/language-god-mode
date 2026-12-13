@@ -145,11 +145,11 @@ export class World {
     this.spatialPick = null;
     this.grabbed = null;
     this.voiceController = null;
-    this.palettePressed = false;
     this.statusTimer = 0;
     this.lastFrame = 0;
     this.pendingAlign = false;
     this.placementToken = 0;
+    this.xrHeightOffset = 0;
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -336,7 +336,7 @@ export class World {
     const { spawn } = this.room.preset;
     const local = new THREE.Vector3(spawn.x, 0, spawn.z).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     this.palaceRoot.rotation.set(0, yaw, 0);
-    this.palaceRoot.position.set(pos.x - local.x, 0, pos.z - local.z);
+    this.palaceRoot.position.set(pos.x - local.x, this.xrHeightOffset, pos.z - local.z);
   }
 
   refreshVisibility() {
@@ -861,12 +861,15 @@ export class World {
       // A slate background makes "nothing rendered" distinguishable from the
       // near-black room palette while the room aligns.
       this.scene.background.set('#26343d');
+      this.xrHeightOffset = 0;
       this.pendingAlign = true;
       this.tryAlignRoom();
-      this.setStatus('Left stick walks. Point at a surface, then press trigger to place. Tap empty space for Quick Add.', 'ready');
+      this.setStatus('Left stick walks. Hold Y to rise, X to lower. Point and trigger to place.', 'ready');
+      this.callbacks.onSessionStart?.();
     });
     this.renderer.xr.addEventListener('sessionend', () => {
       this.pendingAlign = false;
+      this.xrHeightOffset = 0;
       this.hideSpatialResults();
       this.controls.enabled = true;
       this.transform.enabled = true;
@@ -1007,11 +1010,19 @@ export class World {
     this.walk(stick.x, stick.y, dt);
   }
 
-  checkPaletteButton() {
-    const pressed = [this.xrGamepad('left'), this.xrGamepad('right')]
-      .some((pad) => Boolean(pad?.buttons?.[5]?.pressed));
-    if (pressed && !this.palettePressed) this.callbacks.onQuickPalette?.();
-    this.palettePressed = pressed;
+  updateVerticalLocomotion(dt) {
+    const buttons = this.xrGamepad('left')?.buttons;
+    const lower = Boolean(buttons?.[4]?.pressed);
+    const raise = Boolean(buttons?.[5]?.pressed);
+    const direction = Number(raise) - Number(lower);
+    if (!direction) return;
+
+    this.xrHeightOffset = THREE.MathUtils.clamp(
+      this.xrHeightOffset - direction * 1.2 * dt,
+      -4.35,
+      1.4,
+    );
+    this.palaceRoot.position.y = this.xrHeightOffset;
   }
 
   updateXRControls(dt) {
@@ -1033,7 +1044,7 @@ export class World {
 
     // Left stick walks. This runs even while an object is selected.
     this.updateLocomotion(dt);
-    this.checkPaletteButton();
+    this.updateVerticalLocomotion(dt);
 
     if (!this.selected) return;
     const stick = this.readStick(this.xrGamepad('right'));

@@ -105,6 +105,8 @@ not appear.
 | Trigger on an object | Select it |
 | Trigger on a label | Hear the word |
 | Left stick | Walk around the room |
+| Hold `Y` | Rise |
+| Hold `X` | Lower |
 | Right stick | Rotate / scale the selected object |
 | Trigger on empty space | Talk, or open **Quick add** when voice is unavailable |
 | Squeeze on an object | Grab and carry it, release to drop |
@@ -112,8 +114,9 @@ not appear.
 
 After a voice search inside VR, the results appear as spatial cards floating in
 front of you. Point at one and pull the trigger to pick it up. The **Quick add**
-palette (apple, banana, cake, chair, table, lamp) opens from the desktop dock or
-when you tap the trigger on empty space in a browser without speech recognition.
+palette (apple, banana, cake, chair, table, lamp) opens automatically on entry
+and can be reopened by tapping the trigger on empty space when voice is
+unavailable. The desktop dock also opens it.
 
 ## Voice
 

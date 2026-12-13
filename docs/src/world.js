@@ -1160,7 +1160,12 @@ export class World {
       this.selectionRing.scale.setScalar(this.selected.group.scale.x);
     }
 
-    this.renderer.render(this.scene, this.camera);
+    // When an XR session is presenting, render with the XR camera so the
+    // stereo views are generated correctly. Otherwise use the regular camera.
+    const renderCamera = this.renderer.xr.isPresenting
+      ? this.renderer.xr.getCamera()
+      : this.camera;
+    this.renderer.render(this.scene, renderCamera);
   }
 }
 

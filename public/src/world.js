@@ -150,8 +150,6 @@ export class World {
     this.lastFrame = 0;
     this.pendingAlign = false;
     this.placementToken = 0;
-    this.eyeHeightFixed = false;
-    this.alignAttempts = 0;
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -282,8 +280,6 @@ export class World {
     if (this.renderer.xr.isPresenting) {
       this.playerRig.position.set(0, 0, 0);
       this.playerRig.rotation.set(0, 0, 0);
-      this.eyeHeightFixed = false;
-      this.alignAttempts = 0;
       this.pendingAlign = true;
       this.tryAlignRoom();
     } else {
@@ -316,8 +312,6 @@ export class World {
   recenterXR() {
     this.playerRig.position.set(0, 0, 0);
     this.playerRig.rotation.set(0, 0, 0);
-    this.eyeHeightFixed = false;
-    this.alignAttempts = 0;
     this.pendingAlign = true;
   }
 
@@ -331,29 +325,15 @@ export class World {
   tryAlignRoom() {
     if (!this.pendingAlign) return;
     const pos = this.headWorldPosition();
-    if (!Number.isFinite(pos.x) || !Number.isFinite(pos.z)) return;
+    if (!Number.isFinite(pos.x) || !Number.isFinite(pos.y) || !Number.isFinite(pos.z)) return;
     // Ignore the identity pose the runtime reports before tracking settles.
-    if (Math.abs(pos.x) + Math.abs(pos.y) + Math.abs(pos.z) < 0.02) {
-      // Fall back after ~1.5s so a headset that never reports a pose still
-      // gets a visible room instead of staring into the dark background.
-      this.alignAttempts += 1;
-      if (this.alignAttempts > 90) {
-        this.alignRoomToUser(new THREE.Vector3(0, 1.6, 0));
-        this.pendingAlign = false;
-        this.alignAttempts = 0;
-      }
-      return;
-    }
-    this.alignAttempts = 0;
-    // If the runtime gives a local-floor origin but no floor height yet, the
-    // user would be looking from the floor. Lift the rig once.
-    if (pos.y < 0.5 && !this.eyeHeightFixed) {
-      this.playerRig.position.y = 1.6;
-      this.eyeHeightFixed = true;
-      return;
-    }
+    // With local-floor the head is ~1.6 m up; never touch Y, or the player can
+    // end up above the open-topped rooms looking into the background.
+    if (Math.abs(pos.x) + Math.abs(pos.y) + Math.abs(pos.z) < 0.02) return;
     this.alignRoomToUser(pos);
     this.pendingAlign = false;
+    console.info('[xr] aligned room to head', pos.toArray().map((n) => +n.toFixed(2)),
+      'palace', this.palaceRoot.position.toArray().map((n) => +n.toFixed(2)));
   }
 
   alignRoomToUser(position) {
@@ -885,15 +865,30 @@ export class World {
     const slot = document.getElementById('vr-slot');
     if (slot) slot.appendChild(VRButton.createButton(this.renderer));
 
+    // WebXR layers (XRProjectionLayer) has shipped all-black frames on some
+    // Quest Browser builds. Prefer the older baseLayer path, which is the most
+    // widely tested one. VRButton hard-codes 'layers', so strip it here.
+    const xr = navigator.xr;
+    if (xr?.requestSession) {
+      try {
+        const original = xr.requestSession.bind(xr);
+        xr.requestSession = (mode, init = {}) => original(mode, {
+          ...init,
+          optionalFeatures: (init.optionalFeatures || []).filter((feature) => feature !== 'layers'),
+        });
+      } catch { /* keep the browser default */ }
+    }
+
     this.renderer.xr.addEventListener('sessionstart', () => {
       this.hideSpatialResults();
       this.controls.enabled = false;
       this.transform.enabled = false;
       this.transform.getHelper().visible = false;
+      // A slate background makes "nothing rendered" distinguishable from the
+      // near-black room palette while the room aligns.
+      this.scene.background.set('#26343d');
       this.playerRig.position.set(0, 0, 0);
       this.playerRig.rotation.set(0, 0, 0);
-      this.eyeHeightFixed = false;
-      this.alignAttempts = 0;
       this.pendingAlign = true;
       this.tryAlignRoom();
       this.setStatus('Left stick walks. Point at a surface, then press trigger to place. Tap empty space for Quick Add.', 'ready');
@@ -903,6 +898,7 @@ export class World {
       this.hideSpatialResults();
       this.controls.enabled = true;
       this.transform.enabled = true;
+      this.scene.background.set(BG[this.roomId] || BG.kitchen);
       this.resetView();
       if (this.selected) {
         this.transform.attach(this.selected.group);

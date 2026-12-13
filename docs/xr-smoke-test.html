@@ -21,7 +21,7 @@
   </script>
 </head>
 <body>
-  <div id="note">WebXR smoke test: look for the bright green cube in VR.</div>
+  <div id="note">Green cube follows your head. Red cube and blue floor stay fixed in the world.</div>
   <canvas id="scene"></canvas>
   <script type="module">
     import * as THREE from 'three';
@@ -40,6 +40,7 @@
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#26343d');
     const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.03, 20);
+    camera.position.set(0, 1.6, 3);
     scene.add(camera);
 
     const cube = new THREE.Mesh(
@@ -49,13 +50,20 @@
     cube.position.set(0, 0, -1.2);
     camera.add(cube);
 
+    const worldCube = new THREE.Mesh(
+      new THREE.BoxGeometry(0.5, 0.5, 0.5),
+      new THREE.MeshBasicMaterial({ color: '#ff1744' }),
+    );
+    worldCube.position.set(0, 1.4, -2);
+    scene.add(worldCube);
+
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(3, 3),
       new THREE.MeshBasicMaterial({ color: '#1e90ff', side: THREE.DoubleSide }),
     );
     floor.rotation.x = -Math.PI / 2;
-    floor.position.set(0, -1.5, -1.2);
-    camera.add(floor);
+    floor.position.set(0, 0, -2);
+    scene.add(floor);
 
     document.body.appendChild(VRButton.createButton(renderer));
     window.addEventListener('resize', () => {

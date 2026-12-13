@@ -29,6 +29,7 @@
     import * as THREE from 'three';
     import { World } from './src/world.js?v=11';
 
+    const note = document.getElementById('note');
     const world = new World(document.getElementById('scene'));
     const marker = new THREE.Mesh(
       new THREE.BoxGeometry(0.35, 0.35, 0.35),
@@ -36,6 +37,48 @@
     );
     marker.position.set(0, 1.4, -1.7);
     world.scene.add(marker);
+
+    const errorCanvas = document.createElement('canvas');
+    errorCanvas.width = 1024;
+    errorCanvas.height = 384;
+    const errorContext = errorCanvas.getContext('2d');
+    const errorTexture = new THREE.CanvasTexture(errorCanvas);
+    const errorPanel = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.2, 0.45),
+      new THREE.MeshBasicMaterial({ map: errorTexture }),
+    );
+    errorPanel.position.set(0, 0, -1.2);
+    errorPanel.visible = false;
+    world.camera.add(errorPanel);
+
+    let frameError = null;
+    world.renderer.setAnimationLoop((time) => {
+      if (!frameError) {
+        try {
+          world.tick(time);
+          return;
+        } catch (error) {
+          frameError = error instanceof Error ? error.message : String(error);
+          note.textContent = `XR frame error: ${frameError}`;
+          errorContext.fillStyle = '#180b0b';
+          errorContext.fillRect(0, 0, errorCanvas.width, errorCanvas.height);
+          errorContext.strokeStyle = '#ff1744';
+          errorContext.lineWidth = 12;
+          errorContext.strokeRect(8, 8, errorCanvas.width - 16, errorCanvas.height - 16);
+          errorContext.fillStyle = '#ffffff';
+          errorContext.font = 'bold 42px system-ui, sans-serif';
+          errorContext.fillText('XR FRAME ERROR', 40, 90);
+          errorContext.font = '30px system-ui, sans-serif';
+          errorContext.fillText(frameError.slice(0, 56), 40, 160);
+          errorContext.fillText(frameError.slice(56, 112), 40, 210);
+          errorTexture.needsUpdate = true;
+          errorPanel.visible = true;
+          console.error(error);
+        }
+      }
+      world.renderer.render(world.scene, world.camera);
+    });
+
     window.__world = world;
   </script>
 </body>

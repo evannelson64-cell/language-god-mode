@@ -27,12 +27,14 @@ requires — open the page in Quest Browser and press **Enter VR**.
 
 To enable cloud voice search on Quest, deploy the Node API with a
 Groq-compatible speech key, then open Pages with `?api=https://your-api-host`.
-Configure `ASR_API_KEY` as a secret environment variable on the host, never in
-the Pages code. Set `CORS_ORIGINS` to `https://evannelson64-cell.github.io` and
-keep `ASR_MAX_REQUESTS_PER_MINUTE` at a reasonable limit. The speech provider
-may offer a free quota; its current limits and availability are set by the
-provider. CORS is not authentication, so the endpoint remains publicly callable;
-monitor provider usage and quota.
+For Render, create a Blueprint from this repository; it reads `render.yaml`.
+Enter your Groq key as the `ASR_API_KEY` secret in Render, wait for the service
+to become healthy, then open Pages with `?api=https://<your-render-service>.onrender.com`.
+Never put the key in the Pages URL or browser code. The blueprint restricts
+browser CORS to the Pages origin and limits transcription requests. CORS is not
+authentication, so the endpoint remains publicly callable; monitor provider
+usage and quota. Render's free service may sleep when idle, and its filesystem
+isn't durable, so saved palaces on the remote API may not survive restarts.
 
 Rebuild after changing `public/`:
 

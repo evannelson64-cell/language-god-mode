@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Vector3 } from 'three';
+import { Group, Vector3 } from 'three';
 
 import { World } from '../public/src/world.js';
 
@@ -46,4 +46,97 @@ test('scales and translates an object from a two-hand grab', () => {
 
   assert.equal(group.scale.x, 2);
   assert.deepEqual(group.position.value.toArray(), [1, 1, 0]);
+});
+
+test('the second grip joins the selected object without aiming at it', () => {
+  const first = {
+    getWorldPosition: (target) => target.set(-0.5, 1, 0),
+  };
+  const second = {
+    getWorldPosition: (target) => target.set(0.5, 1, 0),
+  };
+  const record = {
+    room: 'kitchen',
+    group: {
+      scale: { x: 1, setScalar(value) { this.x = value; } },
+      getWorldPosition: (target) => target.set(0, 1, -1),
+    },
+  };
+  const world = {
+    roomId: 'kitchen',
+    selected: record,
+    grabs: new Map(),
+    controllerRay: (controller) => ({
+      ray: { origin: controller.getWorldPosition(new Vector3()) },
+    }),
+    pickRecord: () => null,
+    select() {},
+    setStatus() {},
+    beginXRGrab(controller, grabbedRecord, ray) {
+      World.prototype.beginXRGrab.call(this, controller, grabbedRecord, ray);
+    },
+  };
+
+  World.prototype.onSqueezeStart.call(world, { target: first });
+  World.prototype.onSqueezeStart.call(world, { target: second });
+
+  assert.equal(world.twoHandGrab.record, record);
+  assert.deepEqual(world.twoHandGrab.controllers, [first, second]);
+});
+
+test('voice button starts on trigger press and stops only on that trigger release', () => {
+  const controller = {};
+  const otherController = {};
+  const button = {};
+  let starts = 0;
+  let stops = 0;
+  const world = {
+    xrVoiceButton: { children: [button] },
+    callbacks: {
+      canVoice: () => true,
+      onSelectStart: () => { starts++; },
+      onSelectEnd: () => { stops++; },
+    },
+  };
+  const ray = { intersectObject: (target) => target === button ? [{}] : [] };
+
+  assert.equal(World.prototype.pickXRVoiceButton.call(world, ray, controller), true);
+  World.prototype.onSelectEnd.call(world, { target: otherController });
+  assert.equal(stops, 0);
+  World.prototype.onSelectEnd.call(world, { target: controller });
+
+  assert.equal(starts, 1);
+  assert.equal(stops, 1);
+});
+
+test('right stick translates, rotates, and scales the selected object by tool mode', () => {
+  const group = new Group();
+  const world = {
+    selected: { group },
+    twoHandGrab: null,
+    objectRoot: new Group(),
+    renderer: {
+      xr: {
+        getCamera: () => ({ getWorldDirection: (target) => target.set(0, 0, -1) }),
+      },
+    },
+    syncRecord() {},
+    scaleSelected(factor) {
+      group.scale.multiplyScalar(factor);
+    },
+  };
+
+  world.activeMode = 'translate';
+  World.prototype.applyXRTransformInput.call(world, 0.1, { x: 0.5, y: 0 }, 1);
+  assert.ok(group.position.x > 0);
+  assert.ok(Math.abs(group.position.y - 0.09) < 1e-10);
+
+  world.activeMode = 'rotate';
+  World.prototype.applyXRTransformInput.call(world, 0.1, { x: 1, y: -0.5 }, 0);
+  assert.ok(group.rotation.y > 0);
+  assert.ok(group.rotation.x > 0);
+
+  world.activeMode = 'scale';
+  World.prototype.applyXRTransformInput.call(world, 0.1, { x: 0, y: -1 }, 0);
+  assert.ok(group.scale.x > 1);
 });

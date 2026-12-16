@@ -118,22 +118,26 @@ not appear.
 | Left stick | Walk around the room |
 | Hold `Y` | Rise |
 | Hold `X` | Lower |
-| Right stick | Move, rotate, or scale the selected object using the active tool |
-| Trigger on empty space | Hold to talk, or open **Quick Add** when voice is unavailable |
-| Squeeze on an object | Grab and carry it |
-| Squeeze both controllers on the same object | Move hands apart/together to scale it |
+| Right stick in Move mode | Move the selected object across the floor |
+| Right `A` / `B` in Move mode | Lower / raise the selected object |
+| Right stick in Rotate mode | Turn left/right and tilt forward/back |
+| Right stick up/down in Scale mode | Shrink/grow the selected object |
+| Grip squeeze on an object | Grab and carry it |
+| Grip squeeze with both hands | Move hands apart/together to scale; their midpoint moves the object |
+| Trigger on the voice button | Hold to talk; release to transcribe and search |
 | `Recentre` | Reset the room to its starting position |
 
-The small voice panel opens on VR entry. Point at **Tap to Talk** and press the
-trigger; press it again to stop recording and search. Speech results appear as
-spatial cards. **Quick Add** opens the starter palette. Select an object to
-reveal the in-world Move / Rotate / Scale toolbar. A configured HTTPS API enables
-cloud speech-to-text on Quest; without it, browser-native recognition works only
-where the browser provides `SpeechRecognition`.
+One small push-to-talk button appears when VR starts; the text input and search
+keyboard are not shown in the headset. Point at the button and hold the trigger
+while speaking, then release to search. Select an object to reveal the in-world
+Move / Rotate / Scale toolbar. A configured HTTPS API enables cloud speech-to-text
+on Quest; without it, browser-native recognition works only where the browser
+provides `SpeechRecognition`.
 
 ## Voice
 
-Hold the mic button (or Space, or a Quest controller trigger) and speak:
+Hold the mic button (or Space; in Quest, aim at the in-world mic button and
+hold the trigger) and speak:
 
 - `apple` → opens the picker with results, so you choose.
 - `put an apple on the counter` → searches, resolves the best free model, and
@@ -149,7 +153,7 @@ Speech-to-text is cloud-first and optional:
 | --- | --- |
 | `ASR_API_KEY` + `ASR_BASE_URL` (Groq, OpenAI, …) | Fast cloud transcription. Groq's `whisper-large-v3-turbo` is a good default. |
 | No key, Chrome / Edge | The browser's built-in speech engine. |
-| No key, Quest Browser | If `SpeechRecognition` is unavailable, configure the HTTPS API backend or use **Quick Add**. |
+| No key, Quest Browser | If `SpeechRecognition` is unavailable, configure the HTTPS API backend. |
 | `ASR_ALLOW_LOCAL=1` | Local Whisper CLI as a fallback. Off by default because it is slow on most machines. |
 
 The intent parser is also cloud-optional. Without an LLM key, a rule parser
@@ -274,11 +278,11 @@ assets/library/         your drop-in models
 - The 3D scene, controller rays, trigger placement, squeeze grabbing, and
   thumbstick controls work in the Quest Browser.
 - **Left stick walks** the player around the palace; **right stick** controls the
-  selected Move / Rotate / Scale tool. Squeeze-grab with both controllers to
-  scale by changing the distance between your hands.
-- The compact voice panel opens on entry. Point at **Tap to Talk** and press
-  the trigger to start/stop speech search. Results appear as spatial cards;
-  **Quick Add** opens the starter set.
+  selected Move / Rotate / Scale tool. In Move mode, right A/B adjusts height.
+- Squeeze either controller's grip to move the selected object; squeeze both
+  grips and move your hands apart/together to scale it.
+- Only a single push-to-talk button appears in VR. Hold the trigger while
+  speaking and release to search; no in-world keyboard/search panel is shown.
 - The room aligns itself to your headset pose when the session starts. Use
   **Recentre** (or say `recenter`) if the runtime reported an identity pose
   before tracking settled.

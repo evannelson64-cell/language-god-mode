@@ -1,7 +1,7 @@
-import { World } from './world.js?v=15';
-import { createUI } from './ui.js?v=15';
-import { Voice } from './voice.js?v=15';
-import { api } from './api.js?v=15';
+import { World } from './world.js?v=16';
+import { createUI } from './ui.js?v=16';
+import { Voice } from './voice.js?v=16';
+import { api } from './api.js?v=16';
 
 const params = new URLSearchParams(location.search);
 
@@ -453,7 +453,6 @@ async function boot() {
       onSearch: (query) => doSearch(query),
       onSelectStart: () => startVoice(),
       onSelectEnd: () => stopVoice(),
-      onVoiceToggle: () => (voice?.busy ? stopVoice() : startVoice()),
       onSpeak: (text) => speak(text),
       onQuickPalette: () => showQuickPalette(),
       canVoice: () => Boolean(voice?.supported),

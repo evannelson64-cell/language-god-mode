@@ -182,8 +182,7 @@ export class World {
     this.grabbed = null;
     this.grabs = new Map();
     this.twoHandGrab = null;
-    this.xrSearchGroup = null;
-    this.xrSearchTiles = [];
+    this.xrVoiceButton = null;
     this.xrVoiceActive = false;
     this.xrToolGroup = null;
     this.xrToolTiles = [];
@@ -497,7 +496,12 @@ export class World {
       this.transform.enabled = !this.renderer.xr.isPresenting;
       if (!this.renderer.xr.isPresenting) this.transform.getHelper().visible = Boolean(this.selected);
       this.refreshXRTransformToolbar();
-      this.setStatus(`Tool: ${mode}. Use the right stick to ${mode}; squeeze to grab.`, 'ready');
+      const help = {
+        translate: 'right stick moves; A/B raises or lowers',
+        rotate: 'right stick turns and tilts',
+        scale: 'right stick scales; squeeze both grips for two-hand scaling',
+      }[mode];
+      this.setStatus(`${mode}: ${help}. Grip to grab and move.`, 'ready');
       this.callbacks.onMode?.(mode);
     }
   }
@@ -531,74 +535,54 @@ export class World {
     group.lookAt(position.x, group.position.y, position.z);
   }
 
-  showXRSearch() {
+  showXRVoiceButton() {
     if (!this.renderer.xr.isPresenting) return;
     this.hideSpatialResults();
-    this.hideXRSearch();
+    this.hideXRVoiceButton();
 
     const group = new THREE.Group();
     this.scene.add(group);
-    const backing = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.02, 0.52),
-      new THREE.MeshBasicMaterial({ color: '#071018', transparent: true, opacity: 0.96, side: THREE.DoubleSide }),
-    );
-    backing.position.z = -0.02;
-    group.add(backing);
+    const label = this.callbacks.canVoice?.() ? 'HOLD TO TALK' : 'VOICE UNAVAILABLE';
+    const button = createWorldPanelMesh(label, 0.34, 0.12, true, 32);
+    group.add(button);
 
-    const header = createWorldPanelMesh('SPEAK TO SEARCH', 0.88, 0.12, false, 38);
-    header.position.set(0, 0.16, 0.02);
-    group.add(header);
-
-    this.xrSearchTiles = [];
-    const voiceLabel = this.callbacks.canVoice?.() ? 'TAP TO TALK' : 'VOICE NEEDS SETUP';
-    const voice = createWorldPanelMesh(voiceLabel, 0.88, 0.16, true, 38);
-    voice.position.set(0, -0.005, 0.025);
-    voice.userData.action = 'VOICE';
-    const quick = createWorldPanelMesh('QUICK ADD', 0.88, 0.14, false, 36);
-    quick.position.set(0, -0.18, 0.025);
-    quick.userData.action = 'QUICK';
-    group.add(voice, quick);
-    this.xrSearchTiles.push(voice, quick);
-
-    this.xrSearchGroup = group;
+    this.xrVoiceButton = group;
     this.xrVoiceActive = false;
-    this.positionXRPanel(group, 0.95, -0.05);
+    this.positionXRPanel(group, 0.75, -0.28);
     this.setStatus(this.callbacks.canVoice?.()
-      ? 'Point at the mic and press trigger. Tap again to stop and search.'
-      : 'Connect a speech backend to search by voice; Quick Add still works.', 'ready');
+      ? 'Point at the voice button. Hold the trigger to talk; release to search.'
+      : 'Voice input is unavailable in this browser.', 'ready');
     this.panel.visible = false;
   }
 
   setXRVoiceState(active) {
     this.xrVoiceActive = Boolean(active);
-    const voice = this.xrSearchTiles.find((tile) => tile.userData.action === 'VOICE');
+    const voice = this.xrVoiceButton?.children[0];
     if (voice) {
-      const label = active ? 'TAP TO STOP' : this.callbacks.canVoice?.() ? 'TAP TO TALK' : 'VOICE NEEDS SETUP';
+      const label = active ? 'RELEASE TO SEND' : this.callbacks.canVoice?.() ? 'HOLD TO TALK' : 'VOICE UNAVAILABLE';
       drawWorldPanelMesh(voice, label, true, 38);
     }
   }
 
-  hideXRSearch() {
-    if (this.xrSearchGroup) {
-      this.disposeXRPanel(this.xrSearchGroup);
-      this.scene.remove(this.xrSearchGroup);
+  hideXRVoiceButton() {
+    if (this.xrVoiceButton) {
+      this.disposeXRPanel(this.xrVoiceButton);
+      this.scene.remove(this.xrVoiceButton);
     }
-    this.xrSearchGroup = null;
-    this.xrSearchTiles = [];
+    this.xrVoiceButton = null;
     this.xrVoiceActive = false;
   }
 
-  pickXRSearch(ray) {
-    if (!this.xrSearchGroup) return false;
-    const hit = ray.intersectObjects(this.xrSearchTiles, false)[0];
+  pickXRVoiceButton(ray, controller) {
+    if (!this.xrVoiceButton) return false;
+    const hit = ray.intersectObject(this.xrVoiceButton.children[0], false);
     if (!hit) return false;
-    if (hit.object.userData.action === 'QUICK') {
-      this.callbacks.onQuickPalette?.();
-    } else if (this.callbacks.canVoice?.()) {
-      this.callbacks.onVoiceToggle?.();
-    } else {
-      this.setStatus('Voice search needs a configured HTTPS speech backend.', 'error');
+    if (!this.callbacks.canVoice?.()) {
+      this.setStatus('Voice input is unavailable in this browser.', 'error');
+      return true;
     }
+    this.voiceController = controller;
+    this.callbacks.onSelectStart?.(controller);
     return true;
   }
 
@@ -820,7 +804,7 @@ export class World {
   async showSpatialResults(results, onPick) {
     this.hideSpatialResults();
     if (!this.renderer.xr.isPresenting) return;
-    if (this.xrSearchGroup) this.xrSearchGroup.visible = false;
+    if (this.xrVoiceButton) this.xrVoiceButton.visible = false;
     const group = new THREE.Group();
     this.scene.add(group);
     const cam = this.renderer.xr.getCamera();
@@ -928,7 +912,7 @@ export class World {
     this.spatialGroup = null;
     this.spatialTiles = [];
     this.spatialPick = null;
-    if (this.xrSearchGroup) this.xrSearchGroup.visible = true;
+    if (this.xrVoiceButton) this.xrVoiceButton.visible = true;
   }
 
   // ---------- input ----------
@@ -1054,15 +1038,19 @@ export class World {
       this.xrHeightOffset = 0;
       this.pendingAlign = true;
       this.tryAlignRoom();
-      this.showXRSearch();
-      this.setStatus('Tap the mic button to search by voice, or Quick Add to browse.', 'ready');
+      this.showXRVoiceButton();
+      this.setStatus('Point at the voice button. Hold the trigger to talk; release to search.', 'ready');
       this.callbacks.onSessionStart?.();
     });
     this.renderer.xr.addEventListener('sessionend', () => {
+      if (this.voiceController) {
+        this.voiceController = null;
+        this.callbacks.onSelectEnd?.();
+      }
       this.pendingAlign = false;
       this.xrHeightOffset = 0;
       this.hideSpatialResults();
-      this.hideXRSearch();
+      this.hideXRVoiceButton();
       this.hideXRTransformToolbar();
       this.grabs.clear();
       this.grabbed = null;
@@ -1081,7 +1069,7 @@ export class World {
     for (let i = 0; i < 2; i++) {
       const controller = this.renderer.xr.getController(i);
       controller.addEventListener('selectstart', (event) => this.onSelectStart(event));
-      controller.addEventListener('selectend', () => this.onSelectEnd());
+      controller.addEventListener('selectend', (event) => this.onSelectEnd(event));
       controller.addEventListener('squeezestart', (event) => this.onSqueezeStart(event));
       controller.addEventListener('squeezeend', (event) => this.onSqueezeEnd(event.target));
       const geometry = new THREE.BufferGeometry().setFromPoints([
@@ -1108,7 +1096,7 @@ export class World {
     const controller = event.target;
     const ray = this.controllerRay(controller);
 
-    if (this.pickXRSearch(ray)) return;
+    if (this.pickXRVoiceButton(ray, controller)) return;
     if (this.pickXRTransformToolbar(ray)) return;
     if (this.pickSpatialAndDispatch(ray)) return;
 
@@ -1132,19 +1120,10 @@ export class World {
       this.setStatus('Selected. Use the Move, Rotate, or Scale tool; squeeze to grab.', 'ready');
       return;
     }
-
-    if (this.callbacks.canVoice?.() === false) {
-      this.callbacks.onQuickPalette?.();
-      this.setStatus('Voice recognition needs the hosted speech backend. Quick Add opened.', 'error');
-      return;
-    }
-
-    this.voiceController = controller;
-    this.callbacks.onSelectStart?.(controller);
   }
 
-  onSelectEnd() {
-    if (this.voiceController) {
+  onSelectEnd(event) {
+    if (this.voiceController && this.voiceController === event.target) {
       this.voiceController = null;
       this.callbacks.onSelectEnd?.();
     }
@@ -1154,7 +1133,8 @@ export class World {
     const controller = event.target;
     if (this.grabs.has(controller)) return;
     const ray = this.controllerRay(controller);
-    const record = this.pickRecord(ray);
+    const selected = this.selected?.room === this.roomId ? this.selected : null;
+    const record = selected || this.pickRecord(ray);
     if (!record) return;
     const existing = this.grabs.values().next().value;
     if (existing && existing.record !== record) {
@@ -1162,14 +1142,16 @@ export class World {
       return;
     }
     this.select(record);
+    this.beginXRGrab(controller, record, ray);
+  }
 
+  beginXRGrab(controller, record, ray) {
     const grab = { record, controller, distance: 0 };
     this.grabs.set(controller, grab);
     const pos = new THREE.Vector3();
     record.group.getWorldPosition(pos);
     grab.distance = Math.max(0.4, ray.ray.origin.distanceTo(pos));
     this.grabbed = grab;
-
     if (this.grabs.size === 2) {
       const controllers = Array.from(this.grabs.keys());
       const first = controllers[0].getWorldPosition(new THREE.Vector3());
@@ -1284,7 +1266,7 @@ export class World {
     if (!this.renderer.xr.isPresenting) return;
 
     if (this.pendingAlign) this.tryAlignRoom();
-    if (this.xrSearchGroup) this.positionXRPanel(this.xrSearchGroup, 1.2, -0.05);
+    if (this.xrVoiceButton) this.positionXRPanel(this.xrVoiceButton, 0.75, -0.28);
     this.updateXRTransformToolbarPose();
 
     if (this.placement) {
@@ -1306,7 +1288,17 @@ export class World {
     this.updateVerticalLocomotion(dt);
 
     if (!this.selected || this.twoHandGrab) return;
-    const stick = this.readStick(this.xrGamepad('right'));
+    const gamepad = this.xrGamepad('right');
+    const stick = this.readStick(gamepad);
+    const buttons = gamepad?.buttons;
+    const lower = Boolean(buttons?.[4]?.pressed);
+    const raise = Boolean(buttons?.[5]?.pressed);
+    const vertical = Number(raise) - Number(lower);
+    this.applyXRTransformInput(dt, stick, vertical);
+  }
+
+  applyXRTransformInput(dt, stick, vertical = 0) {
+    if (!this.selected || this.twoHandGrab) return;
     if (this.activeMode === 'translate' && (Math.abs(stick.x) > 0 || Math.abs(stick.y) > 0)) {
       const forward = new THREE.Vector3();
       this.renderer.xr.getCamera().getWorldDirection(forward);
@@ -1321,13 +1313,20 @@ export class World {
       const position = this.selected.group.getWorldPosition(new THREE.Vector3())
         .addScaledVector(movement, dt * 1.2);
       this.selected.group.position.copy(this.objectRoot.worldToLocal(position));
-      this.syncRecord(this.selected);
-    } else if (this.activeMode === 'rotate' && Math.abs(stick.x) > 0) {
+    }
+    if (this.activeMode === 'translate' && vertical) {
+      this.selected.group.position.y += vertical * dt * 0.9;
+    }
+    if (this.activeMode === 'rotate' && (Math.abs(stick.x) > 0 || Math.abs(stick.y) > 0)) {
       this.selected.group.rotation.y += stick.x * dt * 2.2;
-      this.syncRecord(this.selected);
+      this.selected.group.rotation.x -= stick.y * dt * 2.2;
     }
     if (this.activeMode === 'scale' && Math.abs(stick.y) > 0) {
-      this.scaleSelected(1 - stick.y * dt * 1.8);
+      this.scaleSelected(Math.exp(-stick.y * dt * 1.8));
+    } else if (this.activeMode !== 'scale' && (
+      Math.abs(stick.x) > 0 || Math.abs(stick.y) > 0 || vertical
+    )) {
+      this.syncRecord(this.selected);
     }
   }
 
@@ -1350,7 +1349,7 @@ export class World {
     this.statusTone = tone;
     if (!this.renderer.xr.isPresenting) return;
     clearTimeout(this.statusTimer);
-    if (this.xrSearchGroup) {
+    if (this.xrVoiceButton) {
       this.panel.visible = false;
       return;
     }

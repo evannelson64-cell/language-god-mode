@@ -56,7 +56,7 @@ function cors(res, requestOrigin = '') {
     }
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'content-type');
+  res.setHeader('Access-Control-Allow-Headers', 'content-type, x-sketchfab-token');
 }
 
 function allowAsrRequest(req) {
@@ -115,14 +115,14 @@ async function serveFile(res, filePath) {
   }
 }
 
-async function buildCommand(text, language, history) {
+async function buildCommand(text, language, history, sketchfabToken = '') {
   const intent = await interpret(text, { language, history });
   const ops = [];
   for (const op of intent.ops) {
     if (op.op === 'place') {
       let asset;
       try {
-        asset = await resolveQuery(op.query);
+        asset = await resolveQuery(op.query, { sketchfabToken });
       } catch (err) {
         asset = { name: op.query, license: 'generated', source: 'procedural', kind: 'prop', errors: [err.message] };
       }
@@ -277,11 +277,12 @@ async function main() {
     }
 
     try {
+      const sketchfabToken = String(req.headers['x-sketchfab-token'] || '').trim();
       if (pathname === '/api/config') {
         return send(res, 200, {
           ok: true,
           languages: Object.entries(LANGUAGES).map(([id, v]) => ({ id, ...v })),
-          providers: providerStatus(),
+          providers: providerStatus(sketchfabToken),
           asr: asrConfig(),
           llm: llmEnabled() ? 'cloud' : 'rules',
         });
@@ -290,7 +291,7 @@ async function main() {
       if (pathname === '/api/health') {
         return send(res, 200, {
           ok: true,
-          providers: providerStatus(),
+          providers: providerStatus(sketchfabToken),
           asr: asrConfig(),
           llm: llmEnabled() ? 'cloud' : 'rules',
         });
@@ -306,7 +307,7 @@ async function main() {
         const q = (url.searchParams.get('q') || '').trim();
         if (!q) return send(res, 400, { error: 'q required' });
         const limit = Math.min(Number(url.searchParams.get('limit') || 24), 48);
-        const data = await searchAll(q, { limit });
+        const data = await searchAll(q, { limit, sketchfabToken });
         return send(res, 200, { q, ...data });
       }
 
@@ -315,7 +316,7 @@ async function main() {
         const query = url.searchParams.get('q') || url.searchParams.get('name') || '';
         if (!key) return send(res, 400, { error: 'key required' });
         try {
-          const asset = await resolveKey(key);
+          const asset = await resolveKey(key, { sketchfabToken });
           const vocab = query ? await labelFor(query, url.searchParams.get('language') || 'hi') : null;
           return send(res, 200, { ...asset, key, vocab });
         } catch (err) {
@@ -336,7 +337,11 @@ async function main() {
         if (!text) return send(res, 400, { error: 'text required' });
         const language = LANGUAGES[body.language] ? body.language : 'hi';
         const history = Array.isArray(body.history) ? body.history.slice(-12) : [];
-        return send(res, 200, { text, language, ...(await buildCommand(text, language, history)) });
+        return send(res, 200, {
+          text,
+          language,
+          ...(await buildCommand(text, language, history, sketchfabToken)),
+        });
       }
 
       if (pathname === '/api/asr' && req.method === 'POST') {

@@ -1,7 +1,7 @@
-import { World } from './world.js?v=19';
-import { createUI } from './ui.js?v=19';
-import { Voice } from './voice.js?v=19';
-import { api } from './api.js?v=19';
+import { World } from './world.js?v=20';
+import { createUI } from './ui.js?v=20';
+import { Voice } from './voice.js?v=20';
+import { api } from './api.js?v=20';
 
 const params = new URLSearchParams(location.search);
 
@@ -102,6 +102,27 @@ ui = createUI({
   onSpeakSentence: (sentence) => speak(sentence, state.language),
   onMicStart: () => startVoice(),
   onMicEnd: () => stopVoice(),
+  onSketchfabToken: (token) => {
+    if (api.isStatic()) {
+      return {
+        ok: false,
+        message: 'First open Pages with your HTTPS API URL using ?api=https://<your-service>.onrender.com.',
+      };
+    }
+    api.setSketchfabToken(token);
+    return {
+      ok: true,
+      message: 'Connected for this tab only. Reloading clears the token.',
+    };
+  },
+  onClearSketchfabToken: () => {
+    api.setSketchfabToken('');
+    const serverToken = state.config?.providers?.find((provider) => provider.id === 'sketchfab')?.enabled;
+    return {
+      ok: true,
+      message: serverToken ? 'Browser token cleared; server token is still active.' : 'Browser token cleared.',
+    };
+  },
   onRoom: (roomId) => changeRoom(roomId),
   onMode: (mode) => world?.selectMode(mode),
   onScale: (factor) => world?.scaleSelected(factor),

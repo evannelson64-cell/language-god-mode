@@ -30,12 +30,14 @@ Groq-compatible speech key, then open Pages with `?api=https://your-api-host`.
 For Render, create a Blueprint from this repository; it reads `render.yaml`.
 Enter your Groq key as the `ASR_API_KEY` secret in Render. For more search
 results, create a Sketchfab API token at
-<https://sketchfab.com/settings/password> and enter it as the `SKETCHFAB_TOKEN`
-secret too. Sketchfab results are downloadable CC0/CC-BY/CC-BY-SA models; a
-token with download access is required to fetch them. Then wait for the service
-to become healthy and open Pages with
+<https://sketchfab.com/settings/password>, open the app's **Sources & setup**
+menu, and paste it into **Connect Sketchfab for this tab**. The tab-only token
+requires the HTTPS API URL and is cleared on page reload; alternatively set
+`SKETCHFAB_TOKEN` as a Render secret for persistent use. Sketchfab results are
+downloadable CC0/CC-BY/CC-BY-SA models; a token with download access is required
+to fetch them. Then wait for the service to become healthy and open Pages with
 `?api=https://<your-render-service>.onrender.com`. Never put either key in the
-Pages URL or browser code. The blueprint restricts browser CORS to the Pages
+Pages URL or commit either key to source. The blueprint restricts browser CORS to the Pages
 origin and limits transcription requests. CORS is not authentication, so the
 endpoint remains publicly callable; monitor provider usage and quota. Render's
 free service may sleep when idle, and its filesystem isn't durable, so saved
@@ -49,9 +51,9 @@ git add docs && git commit -m "Rebuild Pages" && git push
 ```
 
 GitHub Pages serves `main` → `/docs`. With the optional API URL, the Pages client
-uses the Node server for transcription and any enabled providers. Configure
-`SKETCHFAB_TOKEN` on that server to enable Sketchfab; Poly Haven remains the
-keyless default provider.
+uses the Node server for transcription and enabled providers. Sketchfab can be
+enabled with the tab-only token menu or a server-side `SKETCHFAB_TOKEN`; Poly
+Haven remains the keyless default provider.
 
 ## Quick start
 

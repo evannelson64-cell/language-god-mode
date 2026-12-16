@@ -121,9 +121,20 @@
       <button id="close-config" class="icon-btn" aria-label="Close">✕</button>
     </div>
     <div id="provider-list" class="provider-list"></div>
+    <section class="token-setup" aria-labelledby="sketchfab-token-heading">
+      <h3 id="sketchfab-token-heading">Connect Sketchfab for this tab</h3>
+      <p>Paste your Sketchfab API token here. The token stays in page memory, is cleared on reload, and is sent only to your configured HTTPS API service for Sketchfab search/downloads.</p>
+      <form id="sketchfab-token-form" class="token-row">
+        <input id="sketchfab-token" type="password" maxlength="512" autocomplete="off" placeholder="Paste Sketchfab API token" aria-label="Sketchfab API token">
+        <button class="primary small" type="submit">Use token</button>
+        <button id="clear-sketchfab-token" class="small" type="button">Clear</button>
+      </form>
+      <p id="sketchfab-token-status" class="token-status" role="status">Not connected in this tab.</p>
+      <p class="token-warning"><b>Security:</b> the token is not saved in this repository or URL, but site JavaScript can access it while this page is open. A Render environment secret is safer for long-term use.</p>
+    </section>
     <div class="setup-notes">
-      <p id="static-note" class="hidden"><b>Static site:</b> this build searches Poly Haven directly and saves your palace in this browser. Add an HTTPS API backend with <code>?api=https://your-backend.example</code> for hosted voice transcription and other providers.</p>
-      <p><b>More results:</b> add a free Sketchfab API token as <code>SKETCHFAB_TOKEN</code> in <code>.env</code>. Only CC0 / CC-BY / CC-BY-SA models are shown.</p>
+      <p id="static-note" class="hidden"><b>Static site:</b> this build searches Poly Haven directly and saves your palace in this browser. Configure an HTTPS API backend with <code>?api=https://your-backend.example</code> before using a Sketchfab token or hosted voice transcription.</p>
+      <p><b>More results:</b> Sketchfab search and downloads are limited to downloadable CC0 / CC-BY / CC-BY-SA models.</p>
       <p><b>Fast voice:</b> set <code>ASR_BASE_URL</code>, <code>ASR_API_KEY</code> and <code>ASR_MODEL</code> (Groq’s <code>whisper-large-v3-turbo</code> is quick and cheap). Without it, the browser’s speech engine is used.</p>
       <p><b>Your own models:</b> drop <code>.glb</code> files into <code>assets/library/</code> and they appear in search.</p>
       <p><b>In VR:</b> point at a surface and press the trigger to place. Left stick rotates the selection, right stick scales it, squeeze grabs.</p>
@@ -132,6 +143,6 @@
 
   <div id="boot">building the palace…</div>
 
-  <script type="module" src="./src/main.js?v=19"></script>
+  <script type="module" src="./src/main.js?v=20"></script>
 </body>
 </html>

@@ -24,12 +24,12 @@ export const PROVIDER = {
   needsKey: 'SKETCHFAB_TOKEN',
 };
 
-function token() {
-  return process.env.SKETCHFAB_TOKEN || '';
+function token(override = '') {
+  return override || process.env.SKETCHFAB_TOKEN || '';
 }
 
-export function enabled() {
-  return Boolean(token());
+export function enabled(override = '') {
+  return Boolean(token(override));
 }
 
 function thumbOf(model) {
@@ -45,8 +45,9 @@ function licenseOf(model) {
   return { slug, label };
 }
 
-export async function search(query, { limit = 12 } = {}) {
-  if (!enabled()) return [];
+export async function search(query, { limit = 12, token: tokenOverride = '' } = {}) {
+  const apiToken = token(tokenOverride);
+  if (!apiToken) return [];
   const url = new URL(`${API}/search`);
   url.searchParams.set('type', 'models');
   url.searchParams.set('q', query);
@@ -55,7 +56,7 @@ export async function search(query, { limit = 12 } = {}) {
   url.searchParams.set('license', [...ALLOWED].join(','));
 
   const res = await fetch(url, {
-    headers: { Authorization: `Token ${token()}` },
+    headers: { Authorization: `Token ${apiToken}` },
     signal: AbortSignal.timeout(20000),
   });
   if (!res.ok) throw new Error(`Sketchfab search ${res.status}`);
@@ -83,7 +84,7 @@ export async function search(query, { limit = 12 } = {}) {
     .filter(Boolean);
 }
 
-export async function resolve(uid) {
+export async function resolve(uid, { token: tokenOverride = '' } = {}) {
   const dir = path.join(CACHE_DIR, uid);
   const marker = path.join(dir, '.asset.json');
   try {
@@ -91,10 +92,11 @@ export async function resolve(uid) {
     return { ...saved, url: `/assets/cache/sketchfab/${uid}/model.glb`, cached: true };
   } catch { /* not cached */ }
 
-  if (!enabled()) throw new Error('Set SKETCHFAB_TOKEN to download Sketchfab models');
+  const apiToken = token(tokenOverride);
+  if (!apiToken) throw new Error('Set SKETCHFAB_TOKEN or enter a session token to download Sketchfab models');
 
   const res = await fetch(`${API}/models/${encodeURIComponent(uid)}/download`, {
-    headers: { Authorization: `Token ${token()}` },
+    headers: { Authorization: `Token ${apiToken}` },
     signal: AbortSignal.timeout(30000),
   });
   if (!res.ok) {

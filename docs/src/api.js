@@ -3,12 +3,19 @@
 
 import { runtime } from './runtime.js';
 
+let sketchfabToken = '';
+
 function endpoint(path) {
   return `${runtime.apiBaseUrl}${path}`;
 }
 
 async function request(url, options = {}) {
-  const res = await fetch(url, options);
+  const parsed = new URL(url, location.href);
+  const headers = new Headers(options.headers || {});
+  if (sketchfabToken && ['/api/config', '/api/search', '/api/asset', '/api/command'].includes(parsed.pathname)) {
+    headers.set('x-sketchfab-token', sketchfabToken);
+  }
+  const res = await fetch(url, { ...options, headers });
   const type = res.headers.get('content-type') || '';
   const body = type.includes('application/json') ? await res.json() : await res.text();
   if (!res.ok) {
@@ -108,4 +115,5 @@ export const api = {
   loadPalace: async (id) => (await getBackend()).loadPalace(id),
   savePalace: async (palace) => (await getBackend()).savePalace(palace),
   isStatic: () => runtime.static,
+  setSketchfabToken: (token) => { sketchfabToken = String(token || '').trim(); },
 };

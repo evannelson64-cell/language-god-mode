@@ -28,13 +28,18 @@ requires — open the page in Quest Browser and press **Enter VR**.
 To enable cloud voice search on Quest, deploy the Node API with a
 Groq-compatible speech key, then open Pages with `?api=https://your-api-host`.
 For Render, create a Blueprint from this repository; it reads `render.yaml`.
-Enter your Groq key as the `ASR_API_KEY` secret in Render, wait for the service
-to become healthy, then open Pages with `?api=https://<your-render-service>.onrender.com`.
-Never put the key in the Pages URL or browser code. The blueprint restricts
-browser CORS to the Pages origin and limits transcription requests. CORS is not
-authentication, so the endpoint remains publicly callable; monitor provider
-usage and quota. Render's free service may sleep when idle, and its filesystem
-isn't durable, so saved palaces on the remote API may not survive restarts.
+Enter your Groq key as the `ASR_API_KEY` secret in Render. For more search
+results, create a Sketchfab API token at
+<https://sketchfab.com/settings/password> and enter it as the `SKETCHFAB_TOKEN`
+secret too. Sketchfab results are downloadable CC0/CC-BY/CC-BY-SA models; a
+token with download access is required to fetch them. Then wait for the service
+to become healthy and open Pages with
+`?api=https://<your-render-service>.onrender.com`. Never put either key in the
+Pages URL or browser code. The blueprint restricts browser CORS to the Pages
+origin and limits transcription requests. CORS is not authentication, so the
+endpoint remains publicly callable; monitor provider usage and quota. Render's
+free service may sleep when idle, and its filesystem isn't durable, so saved
+palaces on the remote API may not survive restarts.
 
 Rebuild after changing `public/`:
 
@@ -44,7 +49,9 @@ git add docs && git commit -m "Rebuild Pages" && git push
 ```
 
 GitHub Pages serves `main` → `/docs`. With the optional API URL, the Pages client
-uses the Node server for transcription and any enabled providers.
+uses the Node server for transcription and any enabled providers. Configure
+`SKETCHFAB_TOKEN` on that server to enable Sketchfab; Poly Haven remains the
+keyless default provider.
 
 ## Quick start
 

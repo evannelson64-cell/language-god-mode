@@ -1,7 +1,7 @@
-import { World } from './world.js?v=16';
-import { createUI } from './ui.js?v=16';
-import { Voice } from './voice.js?v=16';
-import { api } from './api.js?v=16';
+import { World } from './world.js?v=17';
+import { createUI } from './ui.js?v=17';
+import { Voice } from './voice.js?v=17';
+import { api } from './api.js?v=17';
 
 const params = new URLSearchParams(location.search);
 
@@ -122,6 +122,7 @@ function setModeBadge() {
 async function doSearch(query) {
   const q = String(query || '').trim();
   if (!q) return;
+  world?.prepareForSearch();
   ui.setSearchValue(q);
   ui.setBusy(true);
   world?.setStatus(state.config?.static

@@ -21,3 +21,5 @@ services:
         value: 12
       - key: ASR_API_KEY
         sync: false
+      - key: SKETCHFAB_TOKEN
+        sync: false

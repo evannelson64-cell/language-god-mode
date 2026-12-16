@@ -715,7 +715,7 @@ export class World {
   }
 
   async beginPlacement(candidate) {
-    this.cancelPlacement();
+    this.prepareForSearch();
     const token = ++this.placementToken;
     const ghost = new THREE.Group();
     const model = await this.loadModel(candidate.asset);
@@ -775,6 +775,11 @@ export class World {
 
   cancelPlacement() {
     this.cleanupGhost();
+  }
+
+  prepareForSearch() {
+    this.cancelPlacement();
+    this.deselect();
   }
 
   updatePlacementFromPointer() {

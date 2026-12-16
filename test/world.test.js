@@ -48,6 +48,37 @@ test('scales and translates an object from a two-hand grab', () => {
   assert.deepEqual(group.position.value.toArray(), [1, 1, 0]);
 });
 
+test('prepares for a new search by cancelling the old ghost and selection', () => {
+  const ghost = new Group();
+  const palaceRoot = new Group();
+  palaceRoot.add(ghost);
+  const world = {
+    placementToken: 0,
+    placement: { group: ghost, materials: [], ownedModel: false },
+    palaceRoot,
+    reticle: { visible: true },
+    selected: {},
+    transform: { detach() {}, getHelper: () => ({ visible: true }) },
+    selectionRing: { visible: true },
+    renderer: { xr: { isPresenting: false } },
+    callbacks: {},
+    xrToolGroup: null,
+    xrToolTiles: [],
+    scene: new Group(),
+    cancelPlacement() { World.prototype.cancelPlacement.call(this); },
+    deselect() { World.prototype.deselect.call(this); },
+    hideXRTransformToolbar() { World.prototype.hideXRTransformToolbar.call(this); },
+    cleanupGhost() { World.prototype.cleanupGhost.call(this); },
+  };
+
+  World.prototype.prepareForSearch.call(world);
+
+  assert.equal(world.placement, null);
+  assert.equal(world.selected, null);
+  assert.equal(world.reticle.visible, false);
+  assert.equal(palaceRoot.children.includes(ghost), false);
+});
+
 test('the second grip joins the selected object without aiming at it', () => {
   const first = {
     getWorldPosition: (target) => target.set(-0.5, 1, 0),

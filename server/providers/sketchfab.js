@@ -19,8 +19,8 @@ const ALLOWED = new Set(['cc0', 'cc-by', 'cc-by-sa']);
 export const PROVIDER = {
   id: 'sketchfab',
   label: 'Sketchfab',
-  license: 'CC0 / CC-BY',
-  homepage: 'https://sketchfab.com/3d-models?features=downloadable&licenses=cc0,cc-by',
+  license: 'CC0 / CC-BY / CC-BY-SA',
+  homepage: 'https://sketchfab.com/3d-models?features=downloadable&licenses=cc0,cc-by,cc-by-sa',
   needsKey: 'SKETCHFAB_TOKEN',
 };
 

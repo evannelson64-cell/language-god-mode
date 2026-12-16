@@ -146,6 +146,7 @@ html, body {
 
 #results-title { font-weight: 650; font-size: 16px; }
 .sub { color: var(--muted); font-size: 12px; margin-top: 3px; line-height: 1.4; }
+.provider-debug { color: var(--warn); }
 .results-actions { display: flex; gap: 8px; align-items: center; }
 
 .grid {

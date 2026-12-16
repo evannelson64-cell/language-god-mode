@@ -1,7 +1,7 @@
-import { World } from './world.js?v=21';
-import { createUI } from './ui.js?v=21';
-import { Voice } from './voice.js?v=21';
-import { api } from './api.js?v=21';
+import { World } from './world.js?v=22';
+import { createUI } from './ui.js?v=22';
+import { Voice } from './voice.js?v=22';
+import { api } from './api.js?v=22';
 
 const params = new URLSearchParams(location.search);
 
@@ -169,7 +169,7 @@ async function doSearch(query, session = null) {
     if (request !== searchSequence || (session !== null && session !== voiceSession)) return;
     const presenting = world?.isPresenting();
     if (presenting) ui.hideResults();
-    else ui.showResults(q, data.results, data.warnings);
+    else ui.showResults(q, data.results, data.warnings, data.providers || []);
     const text = data.results.length
       ? `Found ${data.results.length} free models for “${q}”. Pick one, then click a surface.`
       : `No free models found for “${q}”.`;

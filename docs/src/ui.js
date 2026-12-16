@@ -23,6 +23,7 @@ export function createUI(handlers = {}) {
     results: $('results'),
     resultsTitle: $('results-title'),
     resultsSub: $('results-sub'),
+    providerDebug: $('provider-debug'),
     placeFirst: $('place-first'),
     closeResults: $('close-results'),
     info: $('info-card'),
@@ -196,14 +197,33 @@ export function createUI(handlers = {}) {
     ui.sketchfabTokenStatus.textContent = message;
   };
 
-  const showResults = (q, found, warnings = []) => {
+  const showResults = (q, found, warnings = [], providers = null) => {
     results = Array.isArray(found) ? found : [];
     ui.results.classList.remove('hidden');
     ui.resultsTitle.textContent = `“${q}”`;
     ui.resultsSub.textContent = results.length
       ? `${results.length} free model${results.length === 1 ? '' : 's'} · pick one, then click a surface to place it`
       : 'No free models matched. Try a simpler noun like “chair” or “lamp”.';
-    if (warnings.length) ui.resultsSub.textContent += ` · ${warnings[0]}`;
+    const sketchfab = providers.find((provider) => provider.id === 'sketchfab');
+    const sketchfabWarning = warnings.find((warning) => warning.startsWith('Sketchfab:'));
+    const sketchfabCount = results.filter((result) => result.provider === 'sketchfab').length;
+    if (!providers) {
+      ui.providerDebug.textContent = '';
+    } else if (!providers.length) {
+      ui.providerDebug.textContent = staticMode
+        ? 'Sketchfab requires the Render API backend.'
+        : 'No provider status returned. Check that ?api points to the language-god-mode-api service.';
+    } else if (!sketchfab?.enabled) {
+      ui.providerDebug.textContent = 'Sketchfab is not connected. Set SKETCHFAB_TOKEN in Render or connect a token in Sources & setup.';
+    } else if (sketchfabWarning) {
+      ui.providerDebug.textContent = sketchfabWarning;
+    } else if (sketchfabCount) {
+      ui.providerDebug.textContent = `Sketchfab returned ${sketchfabCount} result${sketchfabCount === 1 ? '' : 's'}.`;
+    } else {
+      ui.providerDebug.textContent = 'Sketchfab is connected but returned no matching downloadable models.';
+    }
+    const otherWarnings = warnings.filter((warning) => !warning.startsWith('Sketchfab:'));
+    if (otherWarnings.length) ui.resultsSub.textContent += ` · ${otherWarnings.join(' · ')}`;
     ui.grid.replaceChildren();
     ui.placeFirst.disabled = !results.length;
 

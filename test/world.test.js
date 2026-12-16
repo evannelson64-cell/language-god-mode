@@ -140,6 +140,29 @@ test('voice button starts on trigger press and stops only on that trigger releas
   assert.equal(stops, 1);
 });
 
+test('trigger on empty space still starts push-to-talk', () => {
+  const controller = {};
+  let starts = 0;
+  const world = {
+    controllerRay: () => ({}),
+    pickXRVoiceButton: () => false,
+    pickXRTransformToolbar: () => false,
+    pickSpatialAndDispatch: () => false,
+    placement: null,
+    pickLabel: () => null,
+    pickRecord: () => null,
+    callbacks: {
+      canVoice: () => true,
+      onSelectStart: () => { starts++; },
+    },
+  };
+
+  World.prototype.onSelectStart.call(world, { target: controller });
+
+  assert.equal(world.voiceController, controller);
+  assert.equal(starts, 1);
+});
+
 test('right stick translates, rotates, and scales the selected object by tool mode', () => {
   const group = new Group();
   const world = {

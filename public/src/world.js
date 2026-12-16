@@ -1125,6 +1125,13 @@ export class World {
       this.setStatus('Selected. Use the Move, Rotate, or Scale tool; squeeze to grab.', 'ready');
       return;
     }
+
+    if (this.callbacks.canVoice?.() === false) {
+      this.setStatus('Voice input is unavailable in this browser. Configure the HTTPS speech backend.', 'error');
+      return;
+    }
+    this.voiceController = controller;
+    this.callbacks.onSelectStart?.(controller);
   }
 
   onSelectEnd(event) {

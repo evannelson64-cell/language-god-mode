@@ -543,12 +543,12 @@ export class World {
     const group = new THREE.Group();
     this.scene.add(group);
     const label = this.callbacks.canVoice?.() ? 'HOLD TO TALK' : 'VOICE UNAVAILABLE';
-    const button = createWorldPanelMesh(label, 0.34, 0.12, true, 32);
+    const button = createWorldPanelMesh(label, 0.42, 0.14, true, 32);
     group.add(button);
 
     this.xrVoiceButton = group;
     this.xrVoiceActive = false;
-    this.positionXRPanel(group, 0.75, -0.28);
+    this.positionXRVoiceButton(group);
     this.setStatus(this.callbacks.canVoice?.()
       ? 'Point at the voice button. Hold the trigger to talk; release to search.'
       : 'Voice input is unavailable in this browser.', 'ready');
@@ -562,6 +562,20 @@ export class World {
       const label = active ? 'RELEASE TO SEND' : this.callbacks.canVoice?.() ? 'HOLD TO TALK' : 'VOICE UNAVAILABLE';
       drawWorldPanelMesh(voice, label, true, 38);
     }
+  }
+
+  positionXRVoiceButton(group) {
+    const camera = this.renderer.xr.getCamera();
+    const position = new THREE.Vector3();
+    const direction = new THREE.Vector3();
+    camera.getWorldPosition(position);
+    camera.getWorldDirection(direction);
+    direction.y = 0;
+    if (direction.lengthSq() < 0.001) direction.set(0, 0, -1);
+    direction.normalize();
+    group.position.copy(position).addScaledVector(direction, 0.95);
+    group.position.y = position.y - 0.72;
+    group.lookAt(position.x, group.position.y, position.z);
   }
 
   hideXRVoiceButton() {
@@ -809,7 +823,6 @@ export class World {
   async showSpatialResults(results, onPick) {
     this.hideSpatialResults();
     if (!this.renderer.xr.isPresenting) return;
-    if (this.xrVoiceButton) this.xrVoiceButton.visible = false;
     const group = new THREE.Group();
     this.scene.add(group);
     const cam = this.renderer.xr.getCamera();
@@ -1278,7 +1291,7 @@ export class World {
     if (!this.renderer.xr.isPresenting) return;
 
     if (this.pendingAlign) this.tryAlignRoom();
-    if (this.xrVoiceButton) this.positionXRPanel(this.xrVoiceButton, 0.75, -0.28);
+    if (this.xrVoiceButton) this.positionXRVoiceButton(this.xrVoiceButton);
     this.updateXRTransformToolbarPose();
 
     if (this.placement) {

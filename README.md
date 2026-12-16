@@ -131,15 +131,17 @@ not appear.
 | Right stick up/down in Scale mode | Shrink/grow the selected object |
 | Grip squeeze on an object | Grab and carry it |
 | Grip squeeze with both hands | Move hands apart/together to scale; their midpoint moves the object |
-| Trigger on the voice button | Hold to talk; release to transcribe and search |
+| Trigger on the voice button or empty space | Hold to talk; release to transcribe and search |
 | `Recentre` | Reset the room to its starting position |
 
 One small push-to-talk button appears when VR starts; the text input and search
-keyboard are not shown in the headset. Point at the button and hold the trigger
-while speaking, then release to search. Select an object to reveal the in-world
-Move / Rotate / Scale toolbar. A configured HTTPS API enables cloud speech-to-text
-on Quest; without it, browser-native recognition works only where the browser
-provides `SpeechRecognition`.
+keyboard are not shown in the headset. Hold the trigger while pointing at that
+button or empty space, then release to search. The mic stays available below
+search results; starting a new utterance clears the previous result cards, and
+the newest phrase replaces the old query. Select an object to reveal the
+in-world Move / Rotate / Scale toolbar. A configured HTTPS API enables cloud
+speech-to-text on Quest; without it, browser-native recognition works only where
+the browser provides `SpeechRecognition`.
 
 ## Voice
 

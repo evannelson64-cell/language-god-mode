@@ -1,7 +1,7 @@
-import { World } from './world.js?v=18';
-import { createUI } from './ui.js?v=18';
-import { Voice } from './voice.js?v=18';
-import { api } from './api.js?v=18';
+import { World } from './world.js?v=19';
+import { createUI } from './ui.js?v=19';
+import { Voice } from './voice.js?v=19';
+import { api } from './api.js?v=19';
 
 const params = new URLSearchParams(location.search);
 
@@ -22,6 +22,9 @@ let ui = null;
 let voiceStarting = false;
 let pendingStop = false;
 let quickLoading = false;
+let voiceSession = 0;
+let activeVoiceSession = 0;
+let searchSequence = 0;
 
 const ttsLang = () => TTS_LANG[state.language] || 'hi-IN';
 
@@ -119,9 +122,11 @@ function setModeBadge() {
   if (mode === 'browser') document.title = 'Language God Mode — browser voice';
 }
 
-async function doSearch(query) {
+async function doSearch(query, session = null) {
   const q = String(query || '').trim();
   if (!q) return;
+  if (session === null) voiceSession++;
+  const request = ++searchSequence;
   world?.prepareForSearch();
   ui.setSearchValue(q);
   ui.setBusy(true);
@@ -130,6 +135,7 @@ async function doSearch(query) {
     : `Searching Poly Haven, Sketchfab and your library for “${q}”…`, 'busy');
   try {
     const data = await api.search(q);
+    if (request !== searchSequence || (session !== null && session !== voiceSession)) return;
     const presenting = world?.isPresenting();
     if (presenting) ui.hideResults();
     else ui.showResults(q, data.results, data.warnings);
@@ -142,10 +148,11 @@ async function doSearch(query) {
       world.showSpatialResults(data.results, (result) => placeResult(result));
     }
   } catch (err) {
+    if (request !== searchSequence || (session !== null && session !== voiceSession)) return;
     ui.toast(err.message || 'Search failed.', 'bad');
     world?.setStatus(err.message || 'Search failed.', 'error');
   } finally {
-    ui.setBusy(false);
+    if (request === searchSequence) ui.setBusy(false);
   }
 }
 
@@ -276,7 +283,8 @@ async function executeOps(ops, say) {
   }
 }
 
-async function handleVoiceText(text) {
+async function handleVoiceText(text, session) {
+  if (session !== voiceSession) return;
   const transcript = String(text || '').trim();
   if (!transcript) return;
   ui.setSearchValue(transcript);
@@ -289,6 +297,7 @@ async function handleVoiceText(text) {
     world.setStatus('Directing…', 'busy');
     try {
       const command = await api.command(transcript, state.language, state.history.slice(-8));
+      if (session !== voiceSession) return;
       if (command.ops?.length) {
         await executeOps(command.ops, command.say);
         return;
@@ -300,7 +309,7 @@ async function handleVoiceText(text) {
   }
 
   // Everything else is a search phrase: show the picker rather than guessing.
-  await doSearch(transcript);
+  await doSearch(transcript, session);
 }
 
 async function startVoice() {
@@ -310,6 +319,10 @@ async function startVoice() {
     if (world?.isPresenting()) showQuickPalette();
     return;
   }
+  activeVoiceSession = ++voiceSession;
+  searchSequence++;
+  ui.setBusy(false);
+  if (world?.isPresenting()) world.hideSpatialResults();
   voiceStarting = true;
   try {
     await voice.start();
@@ -337,17 +350,19 @@ async function stopVoice() {
     return;
   }
   if (!voice.busy) return;
+  const session = activeVoiceSession;
   ui.setListening(false);
   world?.setXRVoiceState(false);
   world.setStatus('Transcribing…', 'busy');
   try {
     const text = await voice.stop();
+    if (session !== voiceSession) return;
     if (!text) {
       ui.toast('I did not catch that. Hold a little longer, closer to the mic.', 'bad');
       world.setStatus('I did not catch that.', 'error');
       return;
     }
-    await handleVoiceText(text);
+    await handleVoiceText(text, session);
   } catch (err) {
     ui.toast(err.message || 'Transcription failed.', 'bad');
     world.setStatus(err.message || 'Transcription failed.', 'error');

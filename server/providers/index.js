@@ -17,7 +17,9 @@ export function providerStatus(sketchfabToken = '') {
     label: p.PROVIDER.label,
     license: p.PROVIDER.license,
     homepage: p.PROVIDER.homepage,
-    enabled: p === sketchfab ? p.enabled(sketchfabToken) : true,
+    enabled: p === sketchfab ? p.enabled() : true,
+    // Sketchfab search is keyless; a token is only needed to download.
+    ...(p === sketchfab ? { tokenConfigured: p.tokenConfigured(sketchfabToken) } : {}),
     needsKey: p.PROVIDER.needsKey || null,
   }));
 }

@@ -133,21 +133,17 @@ export function createUI(handlers = {}) {
     staticMode = Boolean(config.static);
     ui.staticNote?.classList.toggle('hidden', !staticMode);
     ui.apiConnectionStatus.textContent = staticMode
-      ? 'Not connected. Configure ?api=https://<your-service>.onrender.com on the Pages URL.'
+      ? 'No API backend needed for Sketchfab. Configure ?api=https://<your-service>.onrender.com only for hosted voice transcription.'
       : 'API configuration loaded. Click Check connection to verify health.';
-    ui.sketchfabToken.disabled = staticMode;
-    ui.sketchfabTokenForm.querySelector('button[type="submit"]').disabled = staticMode;
-    if (staticMode) {
-      ui.sketchfabToken.placeholder = 'Configure an HTTPS API backend first';
-      ui.sketchfabTokenStatus.textContent = 'This static page needs a configured API backend to use Sketchfab.';
-    } else {
-      ui.sketchfabToken.placeholder = 'Paste Sketchfab API token';
-      if (!localSketchfabEnabled) {
-        const serverToken = config.providers?.find((provider) => provider.id === 'sketchfab')?.enabled;
-        ui.sketchfabTokenStatus.textContent = serverToken
-          ? 'Sketchfab is enabled by the API server.'
-          : 'Not connected in this tab.';
-      }
+    ui.sketchfabToken.disabled = false;
+    ui.sketchfabTokenForm.querySelector('button[type="submit"]').disabled = false;
+    ui.sketchfabToken.placeholder = 'Paste Sketchfab API token';
+    if (!localSketchfabEnabled) {
+      const sketchfab = config.providers?.find((provider) => provider.id === 'sketchfab');
+      const serverToken = !staticMode && (sketchfab?.tokenConfigured ?? sketchfab?.enabled);
+      ui.sketchfabTokenStatus.textContent = serverToken
+        ? 'Sketchfab downloads are enabled by the API server.'
+        : 'Search works without a token; connect one to download Sketchfab models.';
     }
     ui.providerList.replaceChildren();
     for (const provider of config.providers || []) {
@@ -163,12 +159,14 @@ export function createUI(handlers = {}) {
         right.textContent = localSketchfabEnabled && provider.id === 'sketchfab'
           ? 'ready in this tab'
           : 'ready';
-      } else {
+      } else if (provider.needsKey) {
         const link = el('a', '', `add ${provider.needsKey}`);
         link.href = provider.homepage;
         link.target = '_blank';
         link.rel = 'noreferrer';
         right.append(link);
+      } else {
+        right.textContent = 'fallback';
       }
       row.append(left, right);
       ui.providerList.append(row);
@@ -211,12 +209,14 @@ export function createUI(handlers = {}) {
       ui.providerDebug.textContent = '';
     } else if (!providers.length) {
       ui.providerDebug.textContent = staticMode
-        ? 'Sketchfab requires the Render API backend.'
+        ? 'No provider status returned by the static backend.'
         : 'No provider status returned. Check that ?api points to the language-god-mode-api service.';
     } else if (!sketchfab?.enabled) {
       ui.providerDebug.textContent = 'Sketchfab is not connected. Set SKETCHFAB_TOKEN in Render or connect a token in Sources & setup.';
     } else if (sketchfabWarning) {
       ui.providerDebug.textContent = sketchfabWarning;
+    } else if (sketchfabCount && sketchfab.tokenConfigured === false && !localSketchfabEnabled) {
+      ui.providerDebug.textContent = `Sketchfab returned ${sketchfabCount} result${sketchfabCount === 1 ? '' : 's'}. Connect a token in Sources & setup to download them.`;
     } else if (sketchfabCount) {
       ui.providerDebug.textContent = `Sketchfab returned ${sketchfabCount} result${sketchfabCount === 1 ? '' : 's'}.`;
     } else {

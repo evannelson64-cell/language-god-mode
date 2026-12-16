@@ -21,20 +21,20 @@ const CONFIG = {
   languages: Object.entries(LANGUAGES).map(([id, value]) => ({ id, ...value })),
   providers: [
     {
-      id: 'polyhaven',
-      label: 'Poly Haven',
-      license: 'CC0',
-      homepage: 'https://polyhaven.com/models',
-      enabled: true,
-      needsKey: null,
-    },
-    {
       id: 'sketchfab',
       label: 'Sketchfab',
       license: 'CC0 / CC-BY',
       homepage: 'https://sketchfab.com',
-      enabled: false,
+      enabled: true,
       needsKey: 'a server',
+    },
+    {
+      id: 'polyhaven',
+      label: 'Poly Haven',
+      license: 'CC0',
+      homepage: 'https://polyhaven.com/models',
+      enabled: false,
+      needsKey: null,
     },
     {
       id: 'library',

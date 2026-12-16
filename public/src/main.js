@@ -1,7 +1,7 @@
-import { World } from './world.js?v=20';
-import { createUI } from './ui.js?v=20';
-import { Voice } from './voice.js?v=20';
-import { api } from './api.js?v=20';
+import { World } from './world.js?v=21';
+import { createUI } from './ui.js?v=21';
+import { Voice } from './voice.js?v=21';
+import { api } from './api.js?v=21';
 
 const params = new URLSearchParams(location.search);
 
@@ -102,7 +102,7 @@ ui = createUI({
   onSpeakSentence: (sentence) => speak(sentence, state.language),
   onMicStart: () => startVoice(),
   onMicEnd: () => stopVoice(),
-  onSketchfabToken: (token) => {
+  onSketchfabToken: async (token) => {
     if (api.isStatic()) {
       return {
         ok: false,
@@ -110,10 +110,16 @@ ui = createUI({
       };
     }
     api.setSketchfabToken(token);
-    return {
-      ok: true,
-      message: 'Connected for this tab only. Reloading clears the token.',
-    };
+    try {
+      const result = await api.search('chair', 1);
+      const provider = result.providers?.find((item) => item.id === 'sketchfab');
+      const warning = result.warnings?.find((item) => item.startsWith('Sketchfab:'));
+      if (!provider?.enabled || warning) throw new Error(warning || 'Sketchfab did not accept the token.');
+      return { ok: true, message: 'Sketchfab connected successfully for this tab. Reloading clears the token.' };
+    } catch (err) {
+      api.setSketchfabToken('');
+      return { ok: false, message: `Sketchfab connection failed: ${err.message}` };
+    }
   },
   onClearSketchfabToken: () => {
     api.setSketchfabToken('');
@@ -136,6 +142,10 @@ ui = createUI({
     else if (action === 'quick') showQuickPalette();
   },
   onStatus: (text, tone) => world?.setStatus(text, tone),
+  onCheckApi: async () => {
+    await api.health();
+    return `${api.connectionName()} connected successfully.`;
+  },
 });
 
 function setModeBadge() {

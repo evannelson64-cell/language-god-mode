@@ -73,6 +73,8 @@ const serverBackend = {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(palace),
     }),
+
+  health: () => request(endpoint('/api/health'), { signal: AbortSignal.timeout(12000) }),
 };
 
 let backendPromise = null;
@@ -114,6 +116,16 @@ export const api = {
   transcribe: async (blob, ext) => (await getBackend()).transcribe(blob, ext),
   loadPalace: async (id) => (await getBackend()).loadPalace(id),
   savePalace: async (palace) => (await getBackend()).savePalace(palace),
+  health: async () => {
+    if (runtime.static) {
+      throw new Error('No API backend configured. Open Pages with ?api=https://<your-service>.onrender.com.');
+    }
+    return (await getBackend()).health();
+  },
+  connectionName: () => {
+    const host = runtime.apiBaseUrl ? new URL(runtime.apiBaseUrl).hostname : '';
+    return host.endsWith('.onrender.com') ? 'Render' : 'API backend';
+  },
   isStatic: () => runtime.static,
   setSketchfabToken: (token) => { sketchfabToken = String(token || '').trim(); },
 };

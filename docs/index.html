@@ -121,6 +121,14 @@
       <button id="close-config" class="icon-btn" aria-label="Close">✕</button>
     </div>
     <div id="provider-list" class="provider-list"></div>
+    <section class="token-setup" aria-labelledby="api-connection-heading">
+      <h3 id="api-connection-heading">Render API connection</h3>
+      <p>Check that the configured API backend is reachable and healthy.</p>
+      <div class="token-row">
+        <button id="check-api-connection" class="primary small" type="button">Check connection</button>
+        <p id="api-connection-status" class="token-status" role="status">Checking API setup…</p>
+      </div>
+    </section>
     <section class="token-setup" aria-labelledby="sketchfab-token-heading">
       <h3 id="sketchfab-token-heading">Connect Sketchfab for this tab</h3>
       <p>Paste your Sketchfab API token here. The token stays in page memory, is cleared on reload, and is sent only to your configured HTTPS API service for Sketchfab search/downloads.</p>
@@ -143,6 +151,6 @@
 
   <div id="boot">building the palace…</div>
 
-  <script type="module" src="./src/main.js?v=20"></script>
+  <script type="module" src="./src/main.js?v=21"></script>
 </body>
 </html>

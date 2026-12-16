@@ -620,6 +620,7 @@ dialog::backdrop { background: rgba(2, 6, 10, 0.65); backdrop-filter: blur(6px);
 .token-setup h3 { margin: 0 0 6px; font-size: 14px; }
 .token-setup p { margin: 0 0 9px; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .token-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.token-row .token-status { flex: 1 1 100%; }
 .token-row input {
   flex: 1 1 220px;
   min-width: 0;

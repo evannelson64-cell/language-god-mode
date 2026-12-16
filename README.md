@@ -43,6 +43,10 @@ endpoint remains publicly callable; monitor provider usage and quota. Render's
 free service may sleep when idle, and its filesystem isn't durable, so saved
 palaces on the remote API may not survive restarts.
 
+Open **Sources & setup** and choose **Check connection** to verify the API
+health endpoint. The Sketchfab tab-token form also checks that the token can
+search before reporting a successful connection.
+
 Rebuild after changing `public/`:
 
 ```bash

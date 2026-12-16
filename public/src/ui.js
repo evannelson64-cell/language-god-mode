@@ -36,6 +36,8 @@ export function createUI(handlers = {}) {
     speakWord: $('speak-word'),
     speakSentence: $('speak-sentence'),
     staticNote: $('static-note'),
+    checkApiConnection: $('check-api-connection'),
+    apiConnectionStatus: $('api-connection-status'),
     roomBadge: $('room-badge'),
     roomTabs: $('room-tabs'),
     transformBar: $('transform-bar'),
@@ -129,6 +131,9 @@ export function createUI(handlers = {}) {
     configSnapshot = config;
     staticMode = Boolean(config.static);
     ui.staticNote?.classList.toggle('hidden', !staticMode);
+    ui.apiConnectionStatus.textContent = staticMode
+      ? 'Not connected. Configure ?api=https://<your-service>.onrender.com on the Pages URL.'
+      : 'API configuration loaded. Click Check connection to verify health.';
     ui.sketchfabToken.disabled = staticMode;
     ui.sketchfabTokenForm.querySelector('button[type="submit"]').disabled = staticMode;
     if (staticMode) {
@@ -380,20 +385,41 @@ export function createUI(handlers = {}) {
   ui.configDialog.addEventListener('click', (e) => {
     if (e.target === ui.configDialog) ui.configDialog.close();
   });
-  ui.sketchfabTokenForm.addEventListener('submit', (e) => {
+  ui.checkApiConnection.addEventListener('click', async () => {
+    ui.checkApiConnection.disabled = true;
+    ui.apiConnectionStatus.textContent = 'Checking connection…';
+    try {
+      ui.apiConnectionStatus.textContent = await handlers.onCheckApi?.()
+        || 'API connected successfully.';
+    } catch (err) {
+      ui.apiConnectionStatus.textContent = err.message || 'Could not connect to the API backend.';
+    } finally {
+      ui.checkApiConnection.disabled = false;
+    }
+  });
+  ui.sketchfabTokenForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const token = ui.sketchfabToken.value.trim();
     if (!token) {
       ui.sketchfabTokenStatus.textContent = 'Paste a token first.';
       return;
     }
-    const result = handlers.onSketchfabToken?.(token);
-    if (!result?.ok) {
-      ui.sketchfabTokenStatus.textContent = result?.message || 'Could not use that token.';
-      return;
+    const submit = ui.sketchfabTokenForm.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    ui.sketchfabTokenStatus.textContent = 'Checking Sketchfab token…';
+    try {
+      const result = await handlers.onSketchfabToken?.(token);
+      if (!result?.ok) {
+        setSketchfabTokenState(false, result?.message || 'Could not use that token.');
+        return;
+      }
+      ui.sketchfabToken.value = '';
+      setSketchfabTokenState(true, result.message || 'Sketchfab connected successfully for this tab.');
+    } catch (err) {
+      ui.sketchfabTokenStatus.textContent = `Sketchfab connection failed: ${err.message}`;
+    } finally {
+      submit.disabled = staticMode;
     }
-    ui.sketchfabToken.value = '';
-    setSketchfabTokenState(true, result.message || 'Token active in this tab.');
   });
   ui.clearSketchfabToken.addEventListener('click', () => {
     const result = handlers.onClearSketchfabToken?.();

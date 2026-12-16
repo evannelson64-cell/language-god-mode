@@ -57,7 +57,7 @@ test('session Sketchfab token enables federated search without server environmen
 
     assert.equal(status.enabled, true);
     assert.equal(authorization, `Token ${token}`);
-    assert.deepEqual(new Set(requestedLicenses), new Set(['cc0', 'cc-by', 'cc-by-sa']));
+    assert.deepEqual(new Set(requestedLicenses), new Set(['cc0', 'by', 'by-sa']));
     assert.equal(result.results.filter((item) => item.provider === 'sketchfab').length, 3);
     assert.ok(!result.results.some((item) => item.key === 'sketchfab:restricted-model'));
   } finally {

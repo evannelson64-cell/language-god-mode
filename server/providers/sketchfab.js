@@ -14,7 +14,7 @@ const ROOT = path.resolve(HERE, '..', '..');
 const CACHE_DIR = path.join(ROOT, 'assets', 'cache', 'sketchfab');
 
 const API = 'https://api.sketchfab.com/v3';
-const ALLOWED = new Set(['cc0', 'cc-by', 'cc-by-sa']);
+const ALLOWED = new Set(['cc0', 'by', 'by-sa']);
 
 export const PROVIDER = {
   id: 'sketchfab',

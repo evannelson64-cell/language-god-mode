@@ -53,7 +53,6 @@ export async function search(query, { limit = 12, token: tokenOverride = '' } = 
   url.searchParams.set('q', query);
   url.searchParams.set('downloadable', 'true');
   url.searchParams.set('count', String(Math.min(limit, 24)));
-  url.searchParams.set('license', [...ALLOWED].join(','));
 
   const res = await fetch(url, {
     headers: { Authorization: `Token ${apiToken}` },
@@ -68,7 +67,7 @@ export async function search(query, { limit = 12, token: tokenOverride = '' } = 
   return (data.results || [])
     .map((model) => {
       const lic = licenseOf(model);
-      if (!ALLOWED.has(lic.slug) && lic.slug) return null;
+      if (!ALLOWED.has(lic.slug)) return null;
       return {
         key: `sketchfab:${model.uid}`,
         provider: PROVIDER.id,

@@ -25,7 +25,9 @@ test('Sketchfab search errors include the upstream response detail', async () =>
 test('session Sketchfab token enables federated search without server environment storage', async () => {
   const originalFetch = globalThis.fetch;
   let authorization;
-  globalThis.fetch = async (_url, options) => {
+  let requestUrl;
+  globalThis.fetch = async (url, options) => {
+    requestUrl = new URL(url);
     authorization = options.headers.Authorization;
     return {
       ok: true,
@@ -37,6 +39,10 @@ test('session Sketchfab token enables federated search without server environmen
           thumbnails: { images: [] },
           isDownloadable: true,
           faceCount: 100,
+        }, {
+          uid: 'restricted-model',
+          name: 'Restricted model',
+          license: { slug: 'cc-by-nc', label: 'CC BY-NC' },
         }],
       }),
     };
@@ -49,7 +55,9 @@ test('session Sketchfab token enables federated search without server environmen
 
     assert.equal(status.enabled, true);
     assert.equal(authorization, `Token ${token}`);
+    assert.equal(requestUrl.searchParams.has('license'), false);
     assert.ok(result.results.some((item) => item.key === 'sketchfab:session-model'));
+    assert.ok(!result.results.some((item) => item.key === 'sketchfab:restricted-model'));
   } finally {
     globalThis.fetch = originalFetch;
   }

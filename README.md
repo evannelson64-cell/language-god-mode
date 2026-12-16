@@ -19,11 +19,20 @@ data, not a new app.
 
 **<https://evannelson64-cell.github.io/language-god-mode/>**
 
-The `docs/` folder is a fully static build: Poly Haven models load directly from
-the CC0 CDN, search runs in the browser against the bundled index, voice uses the
-browser speech engine, and palaces save to `localStorage`. That gives Quest the
-HTTPS secure context WebXR requires — open the page in Quest Browser and press
-**Enter VR**.
+The `docs/` folder is a static build: Poly Haven models load directly from the
+CC0 CDN, search runs in the browser against the bundled index, and palaces save
+to `localStorage`. Without an API backend, speech uses the browser's built-in
+recognizer when available. That gives Quest the HTTPS secure context WebXR
+requires — open the page in Quest Browser and press **Enter VR**.
+
+To enable cloud voice search on Quest, deploy the Node API with a
+Groq-compatible speech key, then open Pages with `?api=https://your-api-host`.
+Configure `ASR_API_KEY` as a secret environment variable on the host, never in
+the Pages code. Set `CORS_ORIGINS` to `https://evannelson64-cell.github.io` and
+keep `ASR_MAX_REQUESTS_PER_MINUTE` at a reasonable limit. The speech provider
+may offer a free quota; its current limits and availability are set by the
+provider. CORS is not authentication, so the endpoint remains publicly callable;
+monitor provider usage and quota.
 
 Rebuild after changing `public/`:
 
@@ -32,8 +41,8 @@ npm run build:pages   # regenerates docs/
 git add docs && git commit -m "Rebuild Pages" && git push
 ```
 
-GitHub Pages serves `main` → `/docs`. The Node server remains the local build
-with Sketchfab, cloud ASR, optional LLM labels, and file-backed palaces.
+GitHub Pages serves `main` → `/docs`. With the optional API URL, the Pages client
+uses the Node server for transcription and any enabled providers.
 
 ## Quick start
 
@@ -108,17 +117,17 @@ not appear.
 | Hold `Y` | Rise |
 | Hold `X` | Lower |
 | Right stick | Move, rotate, or scale the selected object using the active tool |
-| Trigger on empty space | Talk, or open the 3D search keyboard when voice is unavailable |
+| Trigger on empty space | Hold to talk, or open **Quick Add** when voice is unavailable |
 | Squeeze on an object | Grab and carry it |
 | Squeeze both controllers on the same object | Move hands apart/together to scale it |
 | `Recentre` | Reset the room to its starting position |
 
-The 3D search panel opens on VR entry. Point at its letter keys and press the
-trigger, then choose **Search**; results appear as spatial cards. **Quick add**
-opens the starter palette, and **Open Search** brings the keyboard back. Select
-an object to reveal the in-world Move / Rotate / Scale toolbar. When browser
-speech recognition is supported, use **Voice** or hold the trigger on empty
-space.
+The small voice panel opens on VR entry. Point at **Tap to Talk** and press the
+trigger; press it again to stop recording and search. Speech results appear as
+spatial cards. **Quick Add** opens the starter palette. Select an object to
+reveal the in-world Move / Rotate / Scale toolbar. A configured HTTPS API enables
+cloud speech-to-text on Quest; without it, browser-native recognition works only
+where the browser provides `SpeechRecognition`.
 
 ## Voice
 
@@ -138,7 +147,7 @@ Speech-to-text is cloud-first and optional:
 | --- | --- |
 | `ASR_API_KEY` + `ASR_BASE_URL` (Groq, OpenAI, …) | Fast cloud transcription. Groq's `whisper-large-v3-turbo` is a good default. |
 | No key, Chrome / Edge | The browser's built-in speech engine. |
-| No key, Quest Browser | If browser speech recognition is unavailable, use the in-world keyboard or **Quick add**. |
+| No key, Quest Browser | If `SpeechRecognition` is unavailable, configure the HTTPS API backend or use **Quick Add**. |
 | `ASR_ALLOW_LOCAL=1` | Local Whisper CLI as a fallback. Off by default because it is slow on most machines. |
 
 The intent parser is also cloud-optional. Without an LLM key, a rule parser
@@ -265,9 +274,9 @@ assets/library/         your drop-in models
 - **Left stick walks** the player around the palace; **right stick** controls the
   selected Move / Rotate / Scale tool. Squeeze-grab with both controllers to
   scale by changing the distance between your hands.
-- The in-world search panel has a controller-operated keyboard and opens on
-  entry. Search results appear as spatial cards; point and trigger to choose
-  one. Use **Open Search** to search again or **Quick add** for the starter set.
+- The compact voice panel opens on entry. Point at **Tap to Talk** and press
+  the trigger to start/stop speech search. Results appear as spatial cards;
+  **Quick Add** opens the starter set.
 - The room aligns itself to your headset pose when the session starts. Use
   **Recentre** (or say `recenter`) if the runtime reported an identity pose
   before tracking settled.

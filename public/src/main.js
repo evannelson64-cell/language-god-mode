@@ -1,7 +1,7 @@
-import { World } from './world.js?v=14';
-import { createUI } from './ui.js?v=14';
-import { Voice } from './voice.js?v=14';
-import { api } from './api.js?v=14';
+import { World } from './world.js?v=15';
+import { createUI } from './ui.js?v=15';
+import { Voice } from './voice.js?v=15';
+import { api } from './api.js?v=15';
 
 const params = new URLSearchParams(location.search);
 
@@ -305,7 +305,7 @@ async function handleVoiceText(text) {
 async function startVoice() {
   if (!voice || voice.busy || voiceStarting) return;
   if (!voice.supported) {
-    ui.toast('Voice input is not available in this browser. Use Quick add in VR, or type in the search bar.', 'bad');
+    ui.toast('Voice recognition is unavailable. Configure the HTTPS speech backend, or use Quick add.', 'bad');
     if (world?.isPresenting()) showQuickPalette();
     return;
   }
@@ -313,9 +313,11 @@ async function startVoice() {
   try {
     await voice.start();
     ui.setListening(true);
+    world.setXRVoiceState(true);
     world.setStatus('Listening… release to place.', 'listening');
   } catch (err) {
     pendingStop = false;
+    world?.setXRVoiceState(false);
     ui.toast(err.message || 'Could not start the microphone.', 'bad');
     world.setStatus(err.message || 'Microphone unavailable.', 'error');
   } finally {
@@ -335,6 +337,7 @@ async function stopVoice() {
   }
   if (!voice.busy) return;
   ui.setListening(false);
+  world?.setXRVoiceState(false);
   world.setStatus('Transcribing…', 'busy');
   try {
     const text = await voice.stop();
@@ -438,7 +441,11 @@ async function boot() {
     ui.setSources(state.config);
     setModeBadge();
 
-    voice = new Voice(state.config);
+    voice = new Voice({
+      ...state.config,
+      transcribe: api.transcribe,
+      onBusyChange: (busy) => world?.setXRVoiceState(busy),
+    });
     ui.setVoiceSupported(voice.supported);
 
     const canvas = document.getElementById('scene');
@@ -448,7 +455,6 @@ async function boot() {
       onSelectEnd: () => stopVoice(),
       onVoiceToggle: () => (voice?.busy ? stopVoice() : startVoice()),
       onSpeak: (text) => speak(text),
-      onSessionStart: () => world?.showXRSearch(),
       onQuickPalette: () => showQuickPalette(),
       canVoice: () => Boolean(voice?.supported),
       onPlace: (record) => commitRecord(record),

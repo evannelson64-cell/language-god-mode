@@ -182,11 +182,9 @@ export class World {
     this.grabbed = null;
     this.grabs = new Map();
     this.twoHandGrab = null;
-    this.xrSearchText = '';
     this.xrSearchGroup = null;
     this.xrSearchTiles = [];
-    this.xrSearchField = null;
-    this.xrSearchLauncher = null;
+    this.xrVoiceActive = false;
     this.xrToolGroup = null;
     this.xrToolTiles = [];
     this.voiceController = null;
@@ -537,74 +535,47 @@ export class World {
     if (!this.renderer.xr.isPresenting) return;
     this.hideSpatialResults();
     this.hideXRSearch();
-    if (this.xrSearchLauncher) this.xrSearchLauncher.visible = false;
 
     const group = new THREE.Group();
     this.scene.add(group);
     const backing = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.74, 0.91),
+      new THREE.PlaneGeometry(1.02, 0.52),
       new THREE.MeshBasicMaterial({ color: '#071018', transparent: true, opacity: 0.96, side: THREE.DoubleSide }),
     );
     backing.position.z = -0.02;
     group.add(backing);
 
-    const header = createWorldPanelMesh('SEARCH FREE MODELS', 1.48, 0.12, false, 38);
-    header.position.set(0, 0.37, 0.02);
+    const header = createWorldPanelMesh('SPEAK TO SEARCH', 0.88, 0.12, false, 38);
+    header.position.set(0, 0.16, 0.02);
     group.add(header);
 
-    this.xrSearchField = createWorldPanelMesh('', 1.48, 0.14, true, 34);
-    this.xrSearchField.position.set(0, 0.20, 0.02);
-    group.add(this.xrSearchField);
-    this.updateXRSearchField();
-
     this.xrSearchTiles = [];
-    const addKey = (label, key, x, y, width = 0.13) => {
-      const tile = createWorldPanelMesh(label, width, 0.10, false, 38);
-      tile.position.set(x, y, 0.025);
-      tile.userData.key = key;
-      group.add(tile);
-      this.xrSearchTiles.push(tile);
-    };
-    const addRow = (keys, y) => {
-      const keyWidth = 0.13;
-      const gap = 0.016;
-      const total = keys.length * keyWidth + (keys.length - 1) * gap;
-      keys.forEach((key, index) => {
-        addKey(key.toUpperCase(), key, -total / 2 + keyWidth / 2 + index * (keyWidth + gap), y);
-      });
-    };
-
-    addRow('qwertyuiop'.split(''), 0.055);
-    addRow('asdfghjkl'.split(''), -0.075);
-    addRow('zxcvbnm'.split(''), -0.205);
-
-    const actions = [
-      ['SPACE', 'SPACE', 0.31],
-      ['DEL', 'BACKSPACE', 0.16],
-      ['CLEAR', 'CLEAR', 0.18],
-      ['QUICK', 'QUICK', 0.23],
-      [this.callbacks.canVoice?.() ? 'VOICE' : 'NO MIC', 'VOICE', 0.23],
-      ['SEARCH', 'SEARCH', 0.26],
-      ['HIDE', 'HIDE', 0.17],
-    ];
-    const actionGap = 0.012;
-    const actionWidth = actions.reduce((sum, action) => sum + action[2], 0) + (actions.length - 1) * actionGap;
-    let actionX = -actionWidth / 2;
-    for (const [label, key, width] of actions) {
-      addKey(label, key, actionX + width / 2, -0.36, width);
-      actionX += width + actionGap;
-    }
+    const voiceLabel = this.callbacks.canVoice?.() ? 'TAP TO TALK' : 'VOICE NEEDS SETUP';
+    const voice = createWorldPanelMesh(voiceLabel, 0.88, 0.16, true, 38);
+    voice.position.set(0, -0.005, 0.025);
+    voice.userData.action = 'VOICE';
+    const quick = createWorldPanelMesh('QUICK ADD', 0.88, 0.14, false, 36);
+    quick.position.set(0, -0.18, 0.025);
+    quick.userData.action = 'QUICK';
+    group.add(voice, quick);
+    this.xrSearchTiles.push(voice, quick);
 
     this.xrSearchGroup = group;
-    this.positionXRPanel(group, 1.2, -0.05);
-    this.setStatus('Point at a key and press trigger. Choose Search when ready.', 'ready');
+    this.xrVoiceActive = false;
+    this.positionXRPanel(group, 0.95, -0.05);
+    this.setStatus(this.callbacks.canVoice?.()
+      ? 'Point at the mic and press trigger. Tap again to stop and search.'
+      : 'Connect a speech backend to search by voice; Quick Add still works.', 'ready');
     this.panel.visible = false;
   }
 
-  updateXRSearchField() {
-    if (!this.xrSearchField) return;
-    const text = this.xrSearchText || 'Tap keys to enter a search';
-    drawWorldPanelMesh(this.xrSearchField, text.slice(-38), true, 34);
+  setXRVoiceState(active) {
+    this.xrVoiceActive = Boolean(active);
+    const voice = this.xrSearchTiles.find((tile) => tile.userData.action === 'VOICE');
+    if (voice) {
+      const label = active ? 'TAP TO STOP' : this.callbacks.canVoice?.() ? 'TAP TO TALK' : 'VOICE NEEDS SETUP';
+      drawWorldPanelMesh(voice, label, true, 38);
+    }
   }
 
   hideXRSearch() {
@@ -614,75 +585,20 @@ export class World {
     }
     this.xrSearchGroup = null;
     this.xrSearchTiles = [];
-    this.xrSearchField = null;
-    if (this.xrSearchLauncher) this.xrSearchLauncher.visible = true;
-  }
-
-  showXRSearchLauncher() {
-    if (!this.renderer.xr.isPresenting) return;
-    if (!this.xrSearchLauncher) {
-      const group = new THREE.Group();
-      const button = createWorldPanelMesh('OPEN SEARCH', 0.52, 0.14, false, 34);
-      button.userData.key = 'OPEN_SEARCH';
-      group.add(button);
-      this.scene.add(group);
-      this.xrSearchLauncher = group;
-      this.xrSearchLauncherButton = button;
-    }
-    this.xrSearchLauncher.visible = true;
-    this.updateXRSearchLauncherPose();
-  }
-
-  updateXRSearchLauncherPose() {
-    if (this.xrSearchLauncher?.visible) this.positionXRPanel(this.xrSearchLauncher, 1.05, 0.48);
+    this.xrVoiceActive = false;
   }
 
   pickXRSearch(ray) {
     if (!this.xrSearchGroup) return false;
     const hit = ray.intersectObjects(this.xrSearchTiles, false)[0];
     if (!hit) return false;
-    const key = hit.object.userData.key;
-    if (key === 'SEARCH') {
-      const query = this.xrSearchText.trim();
-      if (!query) {
-        this.setStatus('Type an object name first.', 'error');
-        return true;
-      }
-      this.hideXRSearch();
-      this.callbacks.onSearch?.(query);
-    } else if (key === 'QUICK') {
-      this.hideXRSearch();
+    if (hit.object.userData.action === 'QUICK') {
       this.callbacks.onQuickPalette?.();
-    } else if (key === 'VOICE') {
-      if (this.callbacks.canVoice?.()) {
-        this.hideXRSearch();
-        this.callbacks.onVoiceToggle?.();
-      } else {
-        this.setStatus('Voice recognition is unavailable. Use the keyboard or Quick add.', 'error');
-      }
-    } else if (key === 'HIDE') {
-      this.hideXRSearch();
-    } else if (key === 'CLEAR') {
-      this.xrSearchText = '';
-      this.updateXRSearchField();
-    } else if (key === 'BACKSPACE') {
-      this.xrSearchText = this.xrSearchText.slice(0, -1);
-      this.updateXRSearchField();
-    } else if (key === 'SPACE') {
-      if (this.xrSearchText.length < 48) this.xrSearchText += ' ';
-      this.updateXRSearchField();
+    } else if (this.callbacks.canVoice?.()) {
+      this.callbacks.onVoiceToggle?.();
     } else {
-      if (this.xrSearchText.length < 48) this.xrSearchText += key;
-      this.updateXRSearchField();
+      this.setStatus('Voice search needs a configured HTTPS speech backend.', 'error');
     }
-    return true;
-  }
-
-  pickXRSearchLauncher(ray) {
-    if (!this.xrSearchLauncher?.visible) return false;
-    const hit = ray.intersectObject(this.xrSearchLauncherButton, false)[0];
-    if (!hit) return false;
-    this.showXRSearch();
     return true;
   }
 
@@ -904,6 +820,7 @@ export class World {
   async showSpatialResults(results, onPick) {
     this.hideSpatialResults();
     if (!this.renderer.xr.isPresenting) return;
+    if (this.xrSearchGroup) this.xrSearchGroup.visible = false;
     const group = new THREE.Group();
     this.scene.add(group);
     const cam = this.renderer.xr.getCamera();
@@ -1011,6 +928,7 @@ export class World {
     this.spatialGroup = null;
     this.spatialTiles = [];
     this.spatialPick = null;
+    if (this.xrSearchGroup) this.xrSearchGroup.visible = true;
   }
 
   // ---------- input ----------
@@ -1136,8 +1054,8 @@ export class World {
       this.xrHeightOffset = 0;
       this.pendingAlign = true;
       this.tryAlignRoom();
-      this.showXRSearchLauncher();
-      this.setStatus('Use the floating Search panel. Left stick walks; squeeze to grab and scale with both hands.', 'ready');
+      this.showXRSearch();
+      this.setStatus('Tap the mic button to search by voice, or Quick Add to browse.', 'ready');
       this.callbacks.onSessionStart?.();
     });
     this.renderer.xr.addEventListener('sessionend', () => {
@@ -1146,12 +1064,6 @@ export class World {
       this.hideSpatialResults();
       this.hideXRSearch();
       this.hideXRTransformToolbar();
-      if (this.xrSearchLauncher) {
-        this.disposeXRPanel(this.xrSearchLauncher);
-        this.xrSearchLauncher.removeFromParent();
-      }
-      this.xrSearchLauncher = null;
-      this.xrSearchLauncherButton = null;
       this.grabs.clear();
       this.grabbed = null;
       this.twoHandGrab = null;
@@ -1197,7 +1109,6 @@ export class World {
     const ray = this.controllerRay(controller);
 
     if (this.pickXRSearch(ray)) return;
-    if (this.pickXRSearchLauncher(ray)) return;
     if (this.pickXRTransformToolbar(ray)) return;
     if (this.pickSpatialAndDispatch(ray)) return;
 
@@ -1223,7 +1134,8 @@ export class World {
     }
 
     if (this.callbacks.canVoice?.() === false) {
-      this.showXRSearch();
+      this.callbacks.onQuickPalette?.();
+      this.setStatus('Voice recognition needs the hosted speech backend. Quick Add opened.', 'error');
       return;
     }
 
@@ -1373,7 +1285,6 @@ export class World {
 
     if (this.pendingAlign) this.tryAlignRoom();
     if (this.xrSearchGroup) this.positionXRPanel(this.xrSearchGroup, 1.2, -0.05);
-    this.updateXRSearchLauncherPose();
     this.updateXRTransformToolbarPose();
 
     if (this.placement) {

@@ -19,6 +19,11 @@ const ASSET_DIR = path.join(ROOT, 'assets');
 const LIBRARY_DIR = path.join(ASSET_DIR, 'library');
 const THUMB_DIR = path.join(ASSET_DIR, 'cache', 'thumbs');
 const PORT = Number(process.env.PORT || 8090);
+const CORS_ORIGINS = (process.env.CORS_ORIGINS || '*').split(',').map((origin) => origin.trim());
+const configuredAsrLimit = Number(process.env.ASR_MAX_REQUESTS_PER_MINUTE);
+const ASR_MAX_REQUESTS_PER_MINUTE = Number.isInteger(configuredAsrLimit) && configuredAsrLimit > 0
+  ? configuredAsrLimit : 12;
+const asrRequestWindows = new Map();
 
 const THUMB_HOSTS = new Set([
   'cdn.polyhaven.com',
@@ -41,10 +46,29 @@ const MIME = {
   '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.webm': 'audio/webm',
 };
 
-function cors(res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+function cors(res, requestOrigin = '') {
+  if (!res.hasHeader('Access-Control-Allow-Origin')) {
+    if (CORS_ORIGINS.includes('*')) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+    } else if (CORS_ORIGINS.includes(requestOrigin)) {
+      res.setHeader('Access-Control-Allow-Origin', requestOrigin);
+      res.setHeader('Vary', 'Origin');
+    }
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'content-type');
+}
+
+function allowAsrRequest(req) {
+  const now = Date.now();
+  const address = req.socket.remoteAddress || 'unknown';
+  let window = asrRequestWindows.get(address);
+  if (!window || now - window.startedAt >= 60_000) {
+    window = { startedAt: now, requests: 0 };
+    asrRequestWindows.set(address, window);
+  }
+  window.requests += 1;
+  return window.requests <= ASR_MAX_REQUESTS_PER_MINUTE;
 }
 
 function send(res, status, body, type = 'application/json; charset=utf-8') {
@@ -242,6 +266,7 @@ async function main() {
   for (const dir of [PALACE_DIR, ASSET_DIR, LIBRARY_DIR, THUMB_DIR]) await mkdir(dir, { recursive: true });
 
   const server = createServer(async (req, res) => {
+    cors(res, req.headers.origin || '');
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     const pathname = url.pathname;
 
@@ -315,6 +340,10 @@ async function main() {
       }
 
       if (pathname === '/api/asr' && req.method === 'POST') {
+        if (!allowAsrRequest(req)) {
+          res.setHeader('retry-after', '60');
+          return send(res, 429, { error: 'Too many speech requests. Please wait a minute and try again.' });
+        }
         const ext = String(url.searchParams.get('ext') || 'webm').replace(/[^a-z0-9]/gi, '');
         const mime = String(req.headers['content-type'] || 'audio/webm');
         const audio = await readBody(req, 25 * 1024 * 1024);

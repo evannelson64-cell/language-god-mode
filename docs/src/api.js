@@ -3,6 +3,10 @@
 
 import { runtime } from './runtime.js';
 
+function endpoint(path) {
+  return `${runtime.apiBaseUrl}${path}`;
+}
+
 async function request(url, options = {}) {
   const res = await fetch(url, options);
   const type = res.headers.get('content-type') || '';
@@ -17,10 +21,10 @@ async function request(url, options = {}) {
 }
 
 const serverBackend = {
-  config: () => request('/api/config'),
+  config: () => request(endpoint('/api/config')),
 
   search: (q, limit = 24) =>
-    request(`/api/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+    request(endpoint(`/api/search?q=${encodeURIComponent(q)}&limit=${limit}`)),
 
   asset: (result, language = 'hi') => {
     const params = new URLSearchParams({
@@ -29,30 +33,35 @@ const serverBackend = {
       language,
       page: result.page || '',
     });
-    return request(`/api/asset?${params}`);
+    return request(endpoint(`/api/asset?${params}`)).then((asset) => {
+      if (runtime.apiBaseUrl && asset.url?.startsWith('/')) {
+        asset.url = new URL(asset.url, runtime.apiBaseUrl).href;
+      }
+      return asset;
+    });
   },
 
   label: (q, language = 'hi') =>
-    request(`/api/label?q=${encodeURIComponent(q)}&language=${language}`),
+    request(endpoint(`/api/label?q=${encodeURIComponent(q)}&language=${language}`)),
 
   command: (text, language = 'hi', history = []) =>
-    request('/api/command', {
+    request(endpoint('/api/command'), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ text, language, history }),
     }),
 
   transcribe: (blob, ext = 'webm') =>
-    request(`/api/asr?ext=${encodeURIComponent(ext)}`, {
+    request(endpoint(`/api/asr?ext=${encodeURIComponent(ext)}`), {
       method: 'POST',
       headers: { 'content-type': blob.type || 'audio/webm' },
       body: blob,
     }),
 
-  loadPalace: (id = 'demo') => request(`/api/palace/${id}`),
+  loadPalace: (id = 'demo') => request(endpoint(`/api/palace/${id}`)),
 
   savePalace: (palace) =>
-    request(`/api/palace/${palace.id || 'demo'}`, {
+    request(endpoint(`/api/palace/${palace.id || 'demo'}`), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(palace),
@@ -62,14 +71,18 @@ const serverBackend = {
 let backendPromise = null;
 
 function prefersStatic() {
-  return location.hostname.endsWith('.github.io')
+  return !runtime.apiBaseUrl && (location.hostname.endsWith('.github.io')
     || location.protocol === 'file:'
-    || new URLSearchParams(location.search).has('static');
+    || new URLSearchParams(location.search).has('static'));
 }
 
 function getBackend() {
   if (!backendPromise) {
     backendPromise = (async () => {
+      if (runtime.apiBaseUrl) {
+        const config = await serverBackend.config();
+        return { config: async () => config, ...serverBackend };
+      }
       if (!prefersStatic()) {
         try {
           const config = await serverBackend.config();

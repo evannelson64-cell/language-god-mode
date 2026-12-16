@@ -12,6 +12,8 @@ export class Voice {
     this.recognition = null;
     this.browserResolve = null;
     this.stopped = false;
+    this.transcribe = config?.transcribe || null;
+    this.onBusyChange = config?.onBusyChange || (() => {});
   }
 
   get supported() {
@@ -26,19 +28,30 @@ export class Voice {
   async start() {
     if (this.busy) return;
     this.busy = true;
+    this.onBusyChange(true);
     this.stopped = false;
 
     if (this.mode === 'browser') {
       this.startBrowser();
       return;
     }
-    await this.startMedia();
+    try {
+      await this.startMedia();
+    } catch (error) {
+      this.busy = false;
+      this.onBusyChange(false);
+      this.stream?.getTracks().forEach((track) => track.stop());
+      this.stream = null;
+      this.recorder = null;
+      throw error;
+    }
   }
 
   startBrowser() {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) {
       this.busy = false;
+      this.onBusyChange(false);
       throw new Error('This browser has no speech recognition. Add a cloud ASR key or type your command.');
     }
     const recognition = new Recognition();
@@ -60,6 +73,7 @@ export class Voice {
     };
     recognition.onend = () => {
       this.busy = false;
+      this.onBusyChange(false);
       this.recognition = null;
       const resolve = this.browserResolve;
       this.browserResolve = null;
@@ -73,6 +87,7 @@ export class Voice {
       recognition.start();
     } catch (err) {
       this.busy = false;
+      this.onBusyChange(false);
       this.recognition = null;
       throw err;
     }
@@ -85,6 +100,7 @@ export class Voice {
       });
     } catch (err) {
       this.busy = false;
+      this.onBusyChange(false);
       throw new Error('Microphone permission was denied. Allow it in the browser and try again.');
     }
     const preferred = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
@@ -118,6 +134,7 @@ export class Voice {
     const recorder = this.recorder;
     if (!recorder || recorder.state === 'inactive') {
       this.busy = false;
+      this.onBusyChange(false);
       return '';
     }
 
@@ -134,26 +151,17 @@ export class Voice {
     this.stream = null;
     this.recorder = null;
     this.busy = false;
+    this.onBusyChange(false);
 
     if (blob.size < 800) return '';
     const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
     const started = performance.now();
     try {
-      const result = await fetch(`/api/asr?ext=${ext}`, {
-        method: 'POST',
-        headers: { 'content-type': blob.type || 'audio/webm' },
-        body: blob,
-      });
-      if (result.status === 501) {
-        this.mode = 'browser';
-        throw new Error('Cloud speech is not configured. Using the browser voice next time.');
-      }
-      const data = await result.json();
-      if (!result.ok) throw new Error(data.error || 'Transcription failed');
+      if (!this.transcribe) throw new Error('Speech transcription needs a configured HTTPS backend.');
+      const data = await this.transcribe(blob, ext);
       this.lastLatency = Math.round(performance.now() - started);
       return String(data.text || '').trim();
     } catch (err) {
-      this.mode = this.mode === 'local' ? 'local' : 'browser';
       throw err;
     }
   }
@@ -166,6 +174,7 @@ export class Voice {
     this.recorder = null;
     this.recognition = null;
     this.busy = false;
+    this.onBusyChange(false);
   }
 
   speak(text, lang = 'hi-IN') {

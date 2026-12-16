@@ -25,17 +25,19 @@ test('Sketchfab search errors include the upstream response detail', async () =>
 test('session Sketchfab token enables federated search without server environment storage', async () => {
   const originalFetch = globalThis.fetch;
   let authorization;
-  let requestUrl;
+  const requestedLicenses = [];
   globalThis.fetch = async (url, options) => {
-    requestUrl = new URL(url);
+    const requestUrl = new URL(url);
+    const license = requestUrl.searchParams.get('license');
+    requestedLicenses.push(license);
     authorization = options.headers.Authorization;
     return {
       ok: true,
       json: async () => ({
         results: [{
-          uid: 'session-model',
-          name: 'Session model',
-          license: { slug: 'cc-by', label: 'CC BY' },
+          uid: `session-model-${license}`,
+          name: `Session model ${license}`,
+          license: { slug: license, label: license.toUpperCase() },
           thumbnails: { images: [] },
           isDownloadable: true,
           faceCount: 100,
@@ -55,8 +57,8 @@ test('session Sketchfab token enables federated search without server environmen
 
     assert.equal(status.enabled, true);
     assert.equal(authorization, `Token ${token}`);
-    assert.equal(requestUrl.searchParams.has('license'), false);
-    assert.ok(result.results.some((item) => item.key === 'sketchfab:session-model'));
+    assert.deepEqual(new Set(requestedLicenses), new Set(['cc0', 'cc-by', 'cc-by-sa']));
+    assert.equal(result.results.filter((item) => item.provider === 'sketchfab').length, 3);
     assert.ok(!result.results.some((item) => item.key === 'sketchfab:restricted-model'));
   } finally {
     globalThis.fetch = originalFetch;

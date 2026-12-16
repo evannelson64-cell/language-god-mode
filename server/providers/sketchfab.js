@@ -48,23 +48,39 @@ function licenseOf(model) {
 export async function search(query, { limit = 12, token: tokenOverride = '' } = {}) {
   const apiToken = token(tokenOverride);
   if (!apiToken) return [];
-  const url = new URL(`${API}/search`);
-  url.searchParams.set('type', 'models');
-  url.searchParams.set('q', query);
-  url.searchParams.set('downloadable', 'true');
-  url.searchParams.set('count', String(Math.min(limit, 24)));
+  const pages = await Promise.all([...ALLOWED].map(async (license) => {
+    const url = new URL(`${API}/search`);
+    url.searchParams.set('type', 'models');
+    url.searchParams.set('q', query);
+    url.searchParams.set('downloadable', 'true');
+    url.searchParams.set('count', String(Math.min(limit, 24)));
+    url.searchParams.set('license', license);
 
-  const res = await fetch(url, {
-    headers: { Authorization: `Token ${apiToken}` },
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => '');
-    throw new Error(`Sketchfab search ${res.status}${detail ? `: ${detail.slice(0, 120)}` : ''}`);
+    const res = await fetch(url, {
+      headers: { Authorization: `Token ${apiToken}` },
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      throw new Error(`Sketchfab search ${res.status}${detail ? `: ${detail.slice(0, 120)}` : ''}`);
+    }
+    const data = await res.json();
+    return data.results || [];
+  }));
+
+  const models = [];
+  const seen = new Set();
+  for (let index = 0; index < Math.max(0, ...pages.map((page) => page.length)); index++) {
+    for (const page of pages) {
+      const model = page[index];
+      if (model && !seen.has(model.uid)) {
+        seen.add(model.uid);
+        models.push(model);
+      }
+    }
   }
-  const data = await res.json();
 
-  return (data.results || [])
+  return models
     .map((model) => {
       const lic = licenseOf(model);
       if (!ALLOWED.has(lic.slug)) return null;
@@ -83,7 +99,8 @@ export async function search(query, { limit = 12, token: tokenOverride = '' } = 
         kind: 'prop',
       };
     })
-    .filter(Boolean);
+    .filter(Boolean)
+    .slice(0, limit);
 }
 
 export async function resolve(uid, { token: tokenOverride = '' } = {}) {

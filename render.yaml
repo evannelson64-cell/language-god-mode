@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: language-god-mode-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.9.0
+      - key: CORS_ORIGINS
+        value: https://evannelson64-cell.github.io
+      - key: ASR_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: ASR_MODEL
+        value: whisper-large-v3-turbo
+      - key: ASR_LANGUAGE
+        value: en
+      - key: ASR_MAX_REQUESTS_PER_MINUTE
+        value: 12
+      - key: ASR_API_KEY
+        sync: false
+      - key: SKETCHFAB_TOKEN
+        sync: false

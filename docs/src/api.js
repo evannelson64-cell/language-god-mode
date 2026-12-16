@@ -3,8 +3,19 @@
 
 import { runtime } from './runtime.js';
 
+let sketchfabToken = '';
+
+function endpoint(path) {
+  return `${runtime.apiBaseUrl}${path}`;
+}
+
 async function request(url, options = {}) {
-  const res = await fetch(url, options);
+  const parsed = new URL(url, location.href);
+  const headers = new Headers(options.headers || {});
+  if (sketchfabToken && ['/api/config', '/api/search', '/api/asset', '/api/command'].includes(parsed.pathname)) {
+    headers.set('x-sketchfab-token', sketchfabToken);
+  }
+  const res = await fetch(url, { ...options, headers });
   const type = res.headers.get('content-type') || '';
   const body = type.includes('application/json') ? await res.json() : await res.text();
   if (!res.ok) {
@@ -17,10 +28,10 @@ async function request(url, options = {}) {
 }
 
 const serverBackend = {
-  config: () => request('/api/config'),
+  config: () => request(endpoint('/api/config')),
 
   search: (q, limit = 24) =>
-    request(`/api/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+    request(endpoint(`/api/search?q=${encodeURIComponent(q)}&limit=${limit}`)),
 
   asset: (result, language = 'hi') => {
     const params = new URLSearchParams({
@@ -29,47 +40,58 @@ const serverBackend = {
       language,
       page: result.page || '',
     });
-    return request(`/api/asset?${params}`);
+    return request(endpoint(`/api/asset?${params}`)).then((asset) => {
+      if (runtime.apiBaseUrl && asset.url?.startsWith('/')) {
+        asset.url = new URL(asset.url, runtime.apiBaseUrl).href;
+      }
+      return asset;
+    });
   },
 
   label: (q, language = 'hi') =>
-    request(`/api/label?q=${encodeURIComponent(q)}&language=${language}`),
+    request(endpoint(`/api/label?q=${encodeURIComponent(q)}&language=${language}`)),
 
   command: (text, language = 'hi', history = []) =>
-    request('/api/command', {
+    request(endpoint('/api/command'), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ text, language, history }),
     }),
 
   transcribe: (blob, ext = 'webm') =>
-    request(`/api/asr?ext=${encodeURIComponent(ext)}`, {
+    request(endpoint(`/api/asr?ext=${encodeURIComponent(ext)}`), {
       method: 'POST',
       headers: { 'content-type': blob.type || 'audio/webm' },
       body: blob,
     }),
 
-  loadPalace: (id = 'demo') => request(`/api/palace/${id}`),
+  loadPalace: (id = 'demo') => request(endpoint(`/api/palace/${id}`)),
 
   savePalace: (palace) =>
-    request(`/api/palace/${palace.id || 'demo'}`, {
+    request(endpoint(`/api/palace/${palace.id || 'demo'}`), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(palace),
     }),
+
+  health: () => request(endpoint('/api/health'), { signal: AbortSignal.timeout(12000) }),
 };
 
 let backendPromise = null;
 
 function prefersStatic() {
-  return location.hostname.endsWith('.github.io')
+  return !runtime.apiBaseUrl && (location.hostname.endsWith('.github.io')
     || location.protocol === 'file:'
-    || new URLSearchParams(location.search).has('static');
+    || new URLSearchParams(location.search).has('static'));
 }
 
 function getBackend() {
   if (!backendPromise) {
     backendPromise = (async () => {
+      if (runtime.apiBaseUrl) {
+        const config = await serverBackend.config();
+        return { config: async () => config, ...serverBackend };
+      }
       if (!prefersStatic()) {
         try {
           const config = await serverBackend.config();
@@ -94,5 +116,16 @@ export const api = {
   transcribe: async (blob, ext) => (await getBackend()).transcribe(blob, ext),
   loadPalace: async (id) => (await getBackend()).loadPalace(id),
   savePalace: async (palace) => (await getBackend()).savePalace(palace),
+  health: async () => {
+    if (runtime.static) {
+      throw new Error('No API backend configured. Open Pages with ?api=https://<your-service>.onrender.com.');
+    }
+    return (await getBackend()).health();
+  },
+  connectionName: () => {
+    const host = runtime.apiBaseUrl ? new URL(runtime.apiBaseUrl).hostname : '';
+    return host.endsWith('.onrender.com') ? 'Render' : 'API backend';
+  },
   isStatic: () => runtime.static,
+  setSketchfabToken: (token) => { sketchfabToken = String(token || '').trim(); },
 };

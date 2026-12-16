@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#26343d">
+  <title>WebXR Smoke Test</title>
+  <style>
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #26343d; color: white; font: 16px system-ui, sans-serif; }
+    canvas { display: block; width: 100%; height: 100%; }
+    #note { position: fixed; top: 1rem; left: 1rem; padding: .8rem 1rem; background: #101820dd; border-radius: .5rem; }
+    #VRButton { right: 1rem; left: auto !important; bottom: 1rem; background: #147d6d !important; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js",
+        "three/addons/": "./vendor/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="note">Green cube follows your head. Red cube and blue floor stay fixed in the world.</div>
+  <canvas id="scene"></canvas>
+  <script type="module">
+    import * as THREE from 'three';
+    import { VRButton } from 'three/addons/webxr/VRButton.js?v=2';
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: document.getElementById('scene'),
+      antialias: false,
+      powerPreference: 'high-performance',
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType('local-floor');
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#26343d');
+    const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.03, 20);
+    camera.position.set(0, 1.6, 3);
+    scene.add(camera);
+
+    const cube = new THREE.Mesh(
+      new THREE.BoxGeometry(0.35, 0.35, 0.35),
+      new THREE.MeshBasicMaterial({ color: '#39ff14' }),
+    );
+    cube.position.set(0, 0, -1.2);
+    camera.add(cube);
+
+    const worldCube = new THREE.Mesh(
+      new THREE.BoxGeometry(0.5, 0.5, 0.5),
+      new THREE.MeshBasicMaterial({ color: '#ff1744' }),
+    );
+    worldCube.position.set(0, 1.4, -2);
+    scene.add(worldCube);
+
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(3, 3),
+      new THREE.MeshBasicMaterial({ color: '#1e90ff', side: THREE.DoubleSide }),
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, 0, -2);
+    scene.add(floor);
+
+    document.body.appendChild(VRButton.createButton(renderer));
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+    renderer.setAnimationLoop(() => renderer.render(scene, camera));
+  </script>
+</body>
+</html>

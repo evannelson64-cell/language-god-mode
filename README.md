@@ -19,11 +19,33 @@ data, not a new app.
 
 **<https://evannelson64-cell.github.io/language-god-mode/>**
 
-The `docs/` folder is a fully static build: Poly Haven models load directly from
-the CC0 CDN, search runs in the browser against the bundled index, voice uses the
-browser speech engine, and palaces save to `localStorage`. That gives Quest the
-HTTPS secure context WebXR requires — open the page in Quest Browser and press
-**Enter VR**.
+The `docs/` folder is a static build: Poly Haven models load directly from the
+CC0 CDN, search runs in the browser against the bundled index, and palaces save
+to `localStorage`. Without an API backend, speech uses the browser's built-in
+recognizer when available. That gives Quest the HTTPS secure context WebXR
+requires — open the page in Quest Browser and press **Enter VR**.
+
+To enable cloud voice search on Quest, deploy the Node API with a
+Groq-compatible speech key, then open Pages with `?api=https://your-api-host`.
+For Render, create a Blueprint from this repository; it reads `render.yaml`.
+Enter your Groq key as the `ASR_API_KEY` secret in Render. For more search
+results, create a Sketchfab API token at
+<https://sketchfab.com/settings/password>, open the app's **Sources & setup**
+menu, and paste it into **Connect Sketchfab for this tab**. The tab-only token
+requires the HTTPS API URL and is cleared on page reload; alternatively set
+`SKETCHFAB_TOKEN` as a Render secret for persistent use. Sketchfab results are
+downloadable CC0/CC-BY/CC-BY-SA models; a token with download access is required
+to fetch them. Then wait for the service to become healthy and open Pages with
+`?api=https://<your-render-service>.onrender.com`. Never put either key in the
+Pages URL or commit either key to source. The blueprint restricts browser CORS to the Pages
+origin and limits transcription requests. CORS is not authentication, so the
+endpoint remains publicly callable; monitor provider usage and quota. Render's
+free service may sleep when idle, and its filesystem isn't durable, so saved
+palaces on the remote API may not survive restarts.
+
+Open **Sources & setup** and choose **Check connection** to verify the API
+health endpoint. The Sketchfab tab-token form also checks that the token can
+search before reporting a successful connection.
 
 Rebuild after changing `public/`:
 
@@ -32,8 +54,10 @@ npm run build:pages   # regenerates docs/
 git add docs && git commit -m "Rebuild Pages" && git push
 ```
 
-GitHub Pages serves `main` → `/docs`. The Node server remains the local build
-with Sketchfab, cloud ASR, optional LLM labels, and file-backed palaces.
+GitHub Pages serves `main` → `/docs`. With the optional API URL, the Pages client
+uses the Node server for transcription and enabled providers. Sketchfab can be
+enabled with the tab-only token menu or a server-side `SKETCHFAB_TOKEN`; Poly
+Haven remains the keyless default provider.
 
 ## Quick start
 
@@ -105,19 +129,30 @@ not appear.
 | Trigger on an object | Select it |
 | Trigger on a label | Hear the word |
 | Left stick | Walk around the room |
-| Right stick | Rotate / scale the selected object |
-| Trigger on empty space | Talk, or open **Quick add** when voice is unavailable |
-| Squeeze on an object | Grab and carry it, release to drop |
-| `Recentre` | Re-align the room to your headset |
+| Hold `Y` | Rise |
+| Hold `X` | Lower |
+| Right stick in Move mode | Move the selected object across the floor |
+| Right `A` / `B` in Move mode | Lower / raise the selected object |
+| Right stick in Rotate mode | Turn left/right and tilt forward/back |
+| Right stick up/down in Scale mode | Shrink/grow the selected object |
+| Grip squeeze on an object | Grab and carry it |
+| Grip squeeze with both hands | Move hands apart/together to scale; their midpoint moves the object |
+| Trigger on the voice button or empty space | Hold to talk; release to transcribe and search |
+| `Recentre` | Reset the room to its starting position |
 
-After a voice search inside VR, the results appear as spatial cards floating in
-front of you. Point at one and pull the trigger to pick it up. The **Quick add**
-palette (apple, banana, cake, chair, table, lamp) opens from the desktop dock or
-when you tap the trigger on empty space in a browser without speech recognition.
+One small push-to-talk button appears when VR starts; the text input and search
+keyboard are not shown in the headset. Hold the trigger while pointing at that
+button or empty space, then release to search. The mic stays available below
+search results; starting a new utterance clears the previous result cards, and
+the newest phrase replaces the old query. Select an object to reveal the
+in-world Move / Rotate / Scale toolbar. A configured HTTPS API enables cloud
+speech-to-text on Quest; without it, browser-native recognition works only where
+the browser provides `SpeechRecognition`.
 
 ## Voice
 
-Hold the mic button (or Space, or a Quest controller trigger) and speak:
+Hold the mic button (or Space; in Quest, aim at the in-world mic button and
+hold the trigger) and speak:
 
 - `apple` → opens the picker with results, so you choose.
 - `put an apple on the counter` → searches, resolves the best free model, and
@@ -133,7 +168,7 @@ Speech-to-text is cloud-first and optional:
 | --- | --- |
 | `ASR_API_KEY` + `ASR_BASE_URL` (Groq, OpenAI, …) | Fast cloud transcription. Groq's `whisper-large-v3-turbo` is a good default. |
 | No key, Chrome / Edge | The browser's built-in speech engine. |
-| No key, Quest Browser | No built-in speech engine. The mic is disabled and **Quick add** opens instead; type on the desktop before entering VR for arbitrary searches. |
+| No key, Quest Browser | If `SpeechRecognition` is unavailable, configure the HTTPS API backend. |
 | `ASR_ALLOW_LOCAL=1` | Local Whisper CLI as a fallback. Off by default because it is slow on most machines. |
 
 The intent parser is also cloud-optional. Without an LLM key, a rule parser
@@ -257,17 +292,12 @@ assets/library/         your drop-in models
 
 - The 3D scene, controller rays, trigger placement, squeeze grabbing, and
   thumbstick controls work in the Quest Browser.
-- **Left stick walks** the player around the palace; **right stick** rotates and
-  scales the selected object.
-- Hold a trigger on empty space to talk; the in-world panel shows status and the
-  transcript flow. Search results appear as spatial cards in immersive mode.
-- Quest Browser has no speech-recognition engine. When voice is unavailable, the
-  mic is disabled and a trigger tap on empty space opens the **Quick add** card
-  palette, so VR is never a dead end. Type a search on the desktop before
-  entering VR if you want an arbitrary object.
-- The HTML panels are a desktop companion. In immersive mode the headset path is
-  controller-first: Quick add or “put a lamp on the table”, then point at a
-  surface.
+- **Left stick walks** the player around the palace; **right stick** controls the
+  selected Move / Rotate / Scale tool. In Move mode, right A/B adjusts height.
+- Squeeze either controller's grip to move the selected object; squeeze both
+  grips and move your hands apart/together to scale it.
+- Only a single push-to-talk button appears in VR. Hold the trigger while
+  speaking and release to search; no in-world keyboard/search panel is shown.
 - The room aligns itself to your headset pose when the session starts. Use
   **Recentre** (or say `recenter`) if the runtime reported an identity pose
   before tracking settled.

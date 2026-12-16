@@ -1,7 +1,7 @@
-import { World } from './world.js?v=4';
-import { createUI } from './ui.js?v=4';
-import { Voice } from './voice.js?v=4';
-import { api } from './api.js?v=4';
+import { World } from './world.js?v=22';
+import { createUI } from './ui.js?v=22';
+import { Voice } from './voice.js?v=22';
+import { api } from './api.js?v=22';
 
 const params = new URLSearchParams(location.search);
 
@@ -22,6 +22,9 @@ let ui = null;
 let voiceStarting = false;
 let pendingStop = false;
 let quickLoading = false;
+let voiceSession = 0;
+let activeVoiceSession = 0;
+let searchSequence = 0;
 
 const ttsLang = () => TTS_LANG[state.language] || 'hi-IN';
 
@@ -99,6 +102,33 @@ ui = createUI({
   onSpeakSentence: (sentence) => speak(sentence, state.language),
   onMicStart: () => startVoice(),
   onMicEnd: () => stopVoice(),
+  onSketchfabToken: async (token) => {
+    if (api.isStatic()) {
+      return {
+        ok: false,
+        message: 'First open Pages with your HTTPS API URL using ?api=https://<your-service>.onrender.com.',
+      };
+    }
+    api.setSketchfabToken(token);
+    try {
+      const result = await api.search('chair', 1);
+      const provider = result.providers?.find((item) => item.id === 'sketchfab');
+      const warning = result.warnings?.find((item) => item.startsWith('Sketchfab:'));
+      if (!provider?.enabled || warning) throw new Error(warning || 'Sketchfab did not accept the token.');
+      return { ok: true, message: 'Sketchfab connected successfully for this tab. Reloading clears the token.' };
+    } catch (err) {
+      api.setSketchfabToken('');
+      return { ok: false, message: `Sketchfab connection failed: ${err.message}` };
+    }
+  },
+  onClearSketchfabToken: () => {
+    api.setSketchfabToken('');
+    const serverToken = state.config?.providers?.find((provider) => provider.id === 'sketchfab')?.enabled;
+    return {
+      ok: true,
+      message: serverToken ? 'Browser token cleared; server token is still active.' : 'Browser token cleared.',
+    };
+  },
   onRoom: (roomId) => changeRoom(roomId),
   onMode: (mode) => world?.selectMode(mode),
   onScale: (factor) => world?.scaleSelected(factor),
@@ -112,6 +142,10 @@ ui = createUI({
     else if (action === 'quick') showQuickPalette();
   },
   onStatus: (text, tone) => world?.setStatus(text, tone),
+  onCheckApi: async () => {
+    await api.health();
+    return `${api.connectionName()} connected successfully.`;
+  },
 });
 
 function setModeBadge() {
@@ -119,29 +153,37 @@ function setModeBadge() {
   if (mode === 'browser') document.title = 'Language God Mode — browser voice';
 }
 
-async function doSearch(query) {
+async function doSearch(query, session = null) {
   const q = String(query || '').trim();
   if (!q) return;
+  if (session === null) voiceSession++;
+  const request = ++searchSequence;
+  world?.prepareForSearch();
+  ui.setSearchValue(q);
   ui.setBusy(true);
   world?.setStatus(state.config?.static
     ? `Searching Poly Haven for “${q}”…`
     : `Searching Poly Haven, Sketchfab and your library for “${q}”…`, 'busy');
   try {
     const data = await api.search(q);
-    ui.showResults(q, data.results, data.warnings);
+    if (request !== searchSequence || (session !== null && session !== voiceSession)) return;
+    const presenting = world?.isPresenting();
+    if (presenting) ui.hideResults();
+    else ui.showResults(q, data.results, data.warnings, data.providers || []);
     const text = data.results.length
       ? `Found ${data.results.length} free models for “${q}”. Pick one, then click a surface.`
       : `No free models found for “${q}”.`;
     world?.setStatus(text, data.results.length ? 'ready' : 'error');
     if (!data.results.length) ui.toast('Nothing matched. Try a simpler noun, or drop a .glb into assets/library/.', 'bad');
-    if (data.results.length && world?.isPresenting()) {
+    if (data.results.length && presenting) {
       world.showSpatialResults(data.results, (result) => placeResult(result));
     }
   } catch (err) {
+    if (request !== searchSequence || (session !== null && session !== voiceSession)) return;
     ui.toast(err.message || 'Search failed.', 'bad');
     world?.setStatus(err.message || 'Search failed.', 'error');
   } finally {
-    ui.setBusy(false);
+    if (request === searchSequence) ui.setBusy(false);
   }
 }
 
@@ -205,7 +247,7 @@ function doRecenter() {
   if (!world) return;
   if (world.isPresenting()) {
     world.recenterXR();
-    world.setStatus('Re-centred on your headset.', 'ready');
+    world.setStatus('Room reset to its starting position.', 'ready');
   } else {
     world.resetView();
     ui.toast('View reset.');
@@ -272,7 +314,8 @@ async function executeOps(ops, say) {
   }
 }
 
-async function handleVoiceText(text) {
+async function handleVoiceText(text, session) {
+  if (session !== voiceSession) return;
   const transcript = String(text || '').trim();
   if (!transcript) return;
   ui.setSearchValue(transcript);
@@ -285,6 +328,7 @@ async function handleVoiceText(text) {
     world.setStatus('Directing…', 'busy');
     try {
       const command = await api.command(transcript, state.language, state.history.slice(-8));
+      if (session !== voiceSession) return;
       if (command.ops?.length) {
         await executeOps(command.ops, command.say);
         return;
@@ -296,23 +340,29 @@ async function handleVoiceText(text) {
   }
 
   // Everything else is a search phrase: show the picker rather than guessing.
-  await doSearch(transcript);
+  await doSearch(transcript, session);
 }
 
 async function startVoice() {
   if (!voice || voice.busy || voiceStarting) return;
   if (!voice.supported) {
-    ui.toast('Voice input is not available in this browser. Use Quick add in VR, or type in the search bar.', 'bad');
+    ui.toast('Voice recognition is unavailable. Configure the HTTPS speech backend, or use Quick add.', 'bad');
     if (world?.isPresenting()) showQuickPalette();
     return;
   }
+  activeVoiceSession = ++voiceSession;
+  searchSequence++;
+  ui.setBusy(false);
+  if (world?.isPresenting()) world.hideSpatialResults();
   voiceStarting = true;
   try {
     await voice.start();
     ui.setListening(true);
+    world.setXRVoiceState(true);
     world.setStatus('Listening… release to place.', 'listening');
   } catch (err) {
     pendingStop = false;
+    world?.setXRVoiceState(false);
     ui.toast(err.message || 'Could not start the microphone.', 'bad');
     world.setStatus(err.message || 'Microphone unavailable.', 'error');
   } finally {
@@ -331,16 +381,19 @@ async function stopVoice() {
     return;
   }
   if (!voice.busy) return;
+  const session = activeVoiceSession;
   ui.setListening(false);
+  world?.setXRVoiceState(false);
   world.setStatus('Transcribing…', 'busy');
   try {
     const text = await voice.stop();
+    if (session !== voiceSession) return;
     if (!text) {
       ui.toast('I did not catch that. Hold a little longer, closer to the mic.', 'bad');
       world.setStatus('I did not catch that.', 'error');
       return;
     }
-    await handleVoiceText(text);
+    await handleVoiceText(text, session);
   } catch (err) {
     ui.toast(err.message || 'Transcription failed.', 'bad');
     world.setStatus(err.message || 'Transcription failed.', 'error');
@@ -435,15 +488,19 @@ async function boot() {
     ui.setSources(state.config);
     setModeBadge();
 
-    voice = new Voice(state.config);
+    voice = new Voice({
+      ...state.config,
+      transcribe: api.transcribe,
+      onBusyChange: (busy) => world?.setXRVoiceState(busy),
+    });
     ui.setVoiceSupported(voice.supported);
 
     const canvas = document.getElementById('scene');
     world = new World(canvas, {
+      onSearch: (query) => doSearch(query),
       onSelectStart: () => startVoice(),
       onSelectEnd: () => stopVoice(),
       onSpeak: (text) => speak(text),
-      onSessionStart: () => showQuickPalette(),
       onQuickPalette: () => showQuickPalette(),
       canVoice: () => Boolean(voice?.supported),
       onPlace: (record) => commitRecord(record),

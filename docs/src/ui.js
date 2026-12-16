@@ -23,6 +23,7 @@ export function createUI(handlers = {}) {
     results: $('results'),
     resultsTitle: $('results-title'),
     resultsSub: $('results-sub'),
+    providerDebug: $('provider-debug'),
     placeFirst: $('place-first'),
     closeResults: $('close-results'),
     info: $('info-card'),
@@ -36,6 +37,8 @@ export function createUI(handlers = {}) {
     speakWord: $('speak-word'),
     speakSentence: $('speak-sentence'),
     staticNote: $('static-note'),
+    checkApiConnection: $('check-api-connection'),
+    apiConnectionStatus: $('api-connection-status'),
     roomBadge: $('room-badge'),
     roomTabs: $('room-tabs'),
     transformBar: $('transform-bar'),
@@ -47,12 +50,18 @@ export function createUI(handlers = {}) {
     configDialog: $('config-dialog'),
     closeConfig: $('close-config'),
     providerList: $('provider-list'),
+    sketchfabTokenForm: $('sketchfab-token-form'),
+    sketchfabToken: $('sketchfab-token'),
+    clearSketchfabToken: $('clear-sketchfab-token'),
+    sketchfabTokenStatus: $('sketchfab-token-status'),
   };
 
   let results = [];
   let toastTimer = 0;
   let currentRoom = 'kitchen';
   let staticMode = false;
+  let configSnapshot = null;
+  let localSketchfabEnabled = false;
 
   const toast = (message, tone = '') => {
     clearTimeout(toastTimer);
@@ -108,7 +117,10 @@ export function createUI(handlers = {}) {
   };
 
   const setSources = (config) => {
-    const providers = config.providers || [];
+    const providers = (config.providers || []).map((provider) => ({
+      ...provider,
+      enabled: provider.enabled || (provider.id === 'sketchfab' && localSketchfabEnabled),
+    }));
     const on = providers.filter((p) => p.enabled).length;
     ui.sources.textContent = `${on}/${providers.length} free sources`;
     ui.sources.title = providers
@@ -117,17 +129,40 @@ export function createUI(handlers = {}) {
   };
 
   const setConfig = (config) => {
+    configSnapshot = config;
     staticMode = Boolean(config.static);
     ui.staticNote?.classList.toggle('hidden', !staticMode);
+    ui.apiConnectionStatus.textContent = staticMode
+      ? 'Not connected. Configure ?api=https://<your-service>.onrender.com on the Pages URL.'
+      : 'API configuration loaded. Click Check connection to verify health.';
+    ui.sketchfabToken.disabled = staticMode;
+    ui.sketchfabTokenForm.querySelector('button[type="submit"]').disabled = staticMode;
+    if (staticMode) {
+      ui.sketchfabToken.placeholder = 'Configure an HTTPS API backend first';
+      ui.sketchfabTokenStatus.textContent = 'This static page needs a configured API backend to use Sketchfab.';
+    } else {
+      ui.sketchfabToken.placeholder = 'Paste Sketchfab API token';
+      if (!localSketchfabEnabled) {
+        const serverToken = config.providers?.find((provider) => provider.id === 'sketchfab')?.enabled;
+        ui.sketchfabTokenStatus.textContent = serverToken
+          ? 'Sketchfab is enabled by the API server.'
+          : 'Not connected in this tab.';
+      }
+    }
     ui.providerList.replaceChildren();
     for (const provider of config.providers || []) {
+      const enabled = provider.enabled || (provider.id === 'sketchfab' && localSketchfabEnabled);
       const row = el('div', 'provider');
+      row.dataset.provider = provider.id;
+      row.dataset.serverEnabled = String(provider.enabled);
       const left = el('div');
       left.append(el('div', 'who', provider.label));
       left.append(el('div', 'what', `${provider.license} · ${provider.homepage}`));
-      const right = el('div', `state${provider.enabled ? '' : ' off'}`);
-      if (provider.enabled) {
-        right.textContent = 'ready';
+      const right = el('div', `state${enabled ? '' : ' off'}`);
+      if (enabled) {
+        right.textContent = localSketchfabEnabled && provider.id === 'sketchfab'
+          ? 'ready in this tab'
+          : 'ready';
       } else {
         const link = el('a', '', `add ${provider.needsKey}`);
         link.href = provider.homepage;
@@ -153,14 +188,42 @@ export function createUI(handlers = {}) {
     ui.providerList.append(voice);
   };
 
-  const showResults = (q, found, warnings = []) => {
+  const setSketchfabTokenState = (active, message) => {
+    localSketchfabEnabled = Boolean(active);
+    if (configSnapshot) {
+      setConfig(configSnapshot);
+      setSources(configSnapshot);
+    }
+    ui.sketchfabTokenStatus.textContent = message;
+  };
+
+  const showResults = (q, found, warnings = [], providers = null) => {
     results = Array.isArray(found) ? found : [];
     ui.results.classList.remove('hidden');
     ui.resultsTitle.textContent = `“${q}”`;
     ui.resultsSub.textContent = results.length
       ? `${results.length} free model${results.length === 1 ? '' : 's'} · pick one, then click a surface to place it`
       : 'No free models matched. Try a simpler noun like “chair” or “lamp”.';
-    if (warnings.length) ui.resultsSub.textContent += ` · ${warnings[0]}`;
+    const sketchfab = providers.find((provider) => provider.id === 'sketchfab');
+    const sketchfabWarning = warnings.find((warning) => warning.startsWith('Sketchfab:'));
+    const sketchfabCount = results.filter((result) => result.provider === 'sketchfab').length;
+    if (!providers) {
+      ui.providerDebug.textContent = '';
+    } else if (!providers.length) {
+      ui.providerDebug.textContent = staticMode
+        ? 'Sketchfab requires the Render API backend.'
+        : 'No provider status returned. Check that ?api points to the language-god-mode-api service.';
+    } else if (!sketchfab?.enabled) {
+      ui.providerDebug.textContent = 'Sketchfab is not connected. Set SKETCHFAB_TOKEN in Render or connect a token in Sources & setup.';
+    } else if (sketchfabWarning) {
+      ui.providerDebug.textContent = sketchfabWarning;
+    } else if (sketchfabCount) {
+      ui.providerDebug.textContent = `Sketchfab returned ${sketchfabCount} result${sketchfabCount === 1 ? '' : 's'}.`;
+    } else {
+      ui.providerDebug.textContent = 'Sketchfab is connected but returned no matching downloadable models.';
+    }
+    const otherWarnings = warnings.filter((warning) => !warning.startsWith('Sketchfab:'));
+    if (otherWarnings.length) ui.resultsSub.textContent += ` · ${otherWarnings.join(' · ')}`;
     ui.grid.replaceChildren();
     ui.placeFirst.disabled = !results.length;
 
@@ -342,6 +405,50 @@ export function createUI(handlers = {}) {
   ui.configDialog.addEventListener('click', (e) => {
     if (e.target === ui.configDialog) ui.configDialog.close();
   });
+  ui.checkApiConnection.addEventListener('click', async () => {
+    ui.checkApiConnection.disabled = true;
+    ui.apiConnectionStatus.textContent = 'Checking connection…';
+    try {
+      ui.apiConnectionStatus.textContent = await handlers.onCheckApi?.()
+        || 'API connected successfully.';
+    } catch (err) {
+      ui.apiConnectionStatus.textContent = err.message || 'Could not connect to the API backend.';
+    } finally {
+      ui.checkApiConnection.disabled = false;
+    }
+  });
+  ui.sketchfabTokenForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const token = ui.sketchfabToken.value.trim();
+    if (!token) {
+      ui.sketchfabTokenStatus.textContent = 'Paste a token first.';
+      return;
+    }
+    const submit = ui.sketchfabTokenForm.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    ui.sketchfabTokenStatus.textContent = 'Checking Sketchfab token…';
+    try {
+      const result = await handlers.onSketchfabToken?.(token);
+      if (!result?.ok) {
+        setSketchfabTokenState(false, result?.message || 'Could not use that token.');
+        return;
+      }
+      ui.sketchfabToken.value = '';
+      setSketchfabTokenState(true, result.message || 'Sketchfab connected successfully for this tab.');
+    } catch (err) {
+      ui.sketchfabTokenStatus.textContent = `Sketchfab connection failed: ${err.message}`;
+    } finally {
+      submit.disabled = staticMode;
+    }
+  });
+  ui.clearSketchfabToken.addEventListener('click', () => {
+    const result = handlers.onClearSketchfabToken?.();
+    if (!result?.ok) {
+      ui.sketchfabTokenStatus.textContent = result?.message || 'Could not clear the token.';
+      return;
+    }
+    setSketchfabTokenState(false, result.message || 'Browser token cleared.');
+  });
 
   buildRoomTabs();
   setRoom('kitchen');
@@ -355,6 +462,7 @@ export function createUI(handlers = {}) {
     setLanguage,
     setSources,
     setConfig,
+    setSketchfabTokenState,
     showResults,
     hideResults: () => ui.results.classList.add('hidden'),
     setInfo,

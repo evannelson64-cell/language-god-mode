@@ -29,14 +29,6 @@ const CONFIG = {
       needsKey: null,
     },
     {
-      id: 'sketchfab',
-      label: 'Sketchfab',
-      license: 'CC0 / CC-BY',
-      homepage: 'https://sketchfab.com',
-      enabled: false,
-      needsKey: 'a server',
-    },
-    {
       id: 'library',
       label: 'Your library',
       license: 'Local files',

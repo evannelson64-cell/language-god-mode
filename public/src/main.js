@@ -1,7 +1,7 @@
-import { World } from './world.js?v=22';
-import { createUI } from './ui.js?v=22';
-import { Voice } from './voice.js?v=22';
-import { api } from './api.js?v=22';
+import { World } from './world.js?v=23';
+import { createUI } from './ui.js?v=23';
+import { Voice } from './voice.js?v=23';
+import { api } from './api.js?v=23';
 
 const params = new URLSearchParams(location.search);
 
@@ -103,12 +103,8 @@ ui = createUI({
   onMicStart: () => startVoice(),
   onMicEnd: () => stopVoice(),
   onSketchfabToken: async (token) => {
-    if (api.isStatic()) {
-      return {
-        ok: false,
-        message: 'First open Pages with your HTTPS API URL using ?api=https://<your-service>.onrender.com.',
-      };
-    }
+    // Works on the static site too: the token goes straight to Sketchfab
+    // from this tab and is never saved.
     api.setSketchfabToken(token);
     try {
       const result = await api.search('chair', 1);
@@ -123,7 +119,8 @@ ui = createUI({
   },
   onClearSketchfabToken: () => {
     api.setSketchfabToken('');
-    const serverToken = state.config?.providers?.find((provider) => provider.id === 'sketchfab')?.enabled;
+    const sketchfab = state.config?.providers?.find((provider) => provider.id === 'sketchfab');
+    const serverToken = sketchfab?.tokenConfigured ?? sketchfab?.enabled;
     return {
       ok: true,
       message: serverToken ? 'Browser token cleared; server token is still active.' : 'Browser token cleared.',
@@ -162,7 +159,7 @@ async function doSearch(query, session = null) {
   ui.setSearchValue(q);
   ui.setBusy(true);
   world?.setStatus(state.config?.static
-    ? `Searching Poly Haven for “${q}”…`
+    ? `Searching Sketchfab for “${q}”…`
     : `Searching Poly Haven, Sketchfab and your library for “${q}”…`, 'busy');
   try {
     const data = await api.search(q);

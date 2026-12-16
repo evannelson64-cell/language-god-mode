@@ -26,6 +26,13 @@ test('session Sketchfab token enables federated search without server environmen
   const originalFetch = globalThis.fetch;
   let authorization;
   const requestedLicenses = [];
+  // Real search results carry license { uid, label } with no slug; mocking a
+  // slug here is what let the live search silently return nothing.
+  const labels = {
+    cc0: 'CC0 Public Domain',
+    by: 'CC Attribution',
+    'by-sa': 'CC Attribution-ShareAlike',
+  };
   globalThis.fetch = async (url, options) => {
     const requestUrl = new URL(url);
     const license = requestUrl.searchParams.get('license');
@@ -37,14 +44,14 @@ test('session Sketchfab token enables federated search without server environmen
         results: [{
           uid: `session-model-${license}`,
           name: `Session model ${license}`,
-          license: { slug: license, label: license.toUpperCase() },
+          license: { uid: `license-${license}`, label: labels[license] },
           thumbnails: { images: [] },
           isDownloadable: true,
           faceCount: 100,
         }, {
           uid: 'restricted-model',
           name: 'Restricted model',
-          license: { slug: 'cc-by-nc', label: 'CC BY-NC' },
+          license: { uid: 'license-nc', label: 'CC Attribution-NonCommercial' },
         }],
       }),
     };
@@ -56,11 +63,55 @@ test('session Sketchfab token enables federated search without server environmen
     const result = await searchAll('session-token-regression', { limit: 6, sketchfabToken: token });
 
     assert.equal(status.enabled, true);
+    assert.equal(status.tokenConfigured, true);
     assert.equal(authorization, `Token ${token}`);
     assert.deepEqual(new Set(requestedLicenses), new Set(['cc0', 'by', 'by-sa']));
-    assert.equal(result.results.filter((item) => item.provider === 'sketchfab').length, 3);
+    const sketchfabResults = result.results.filter((item) => item.provider === 'sketchfab');
+    assert.equal(sketchfabResults.length, 3);
+    assert.deepEqual(
+      new Set(sketchfabResults.map((item) => item.license)),
+      new Set(Object.values(labels)),
+    );
     assert.ok(!result.results.some((item) => item.key === 'sketchfab:restricted-model'));
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test('Sketchfab search works without a token and sends no Authorization header', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalToken = process.env.SKETCHFAB_TOKEN;
+  delete process.env.SKETCHFAB_TOKEN;
+  const authorizations = [];
+  globalThis.fetch = async (url, options) => {
+    authorizations.push(options.headers.Authorization);
+    return {
+      ok: true,
+      json: async () => ({
+        results: [{
+          uid: 'keyless-model',
+          name: 'Keyless model',
+          license: { uid: 'license-cc0', label: 'CC0 Public Domain' },
+          thumbnails: { images: [] },
+          isDownloadable: true,
+          faceCount: 100,
+        }],
+      }),
+    };
+  };
+
+  try {
+    const status = providerStatus().find((provider) => provider.id === 'sketchfab');
+    const results = await searchSketchfab('chair', { limit: 6 });
+
+    assert.equal(status.enabled, true);
+    assert.equal(status.tokenConfigured, false);
+    assert.deepEqual(authorizations, [undefined, undefined, undefined]);
+    assert.equal(results.length, 1);
+    assert.equal(results[0].license, 'CC0 Public Domain');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalToken === undefined) delete process.env.SKETCHFAB_TOKEN;
+    else process.env.SKETCHFAB_TOKEN = originalToken;
   }
 });

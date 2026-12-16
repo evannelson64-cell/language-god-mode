@@ -1,10 +1,14 @@
 // Client-side backend for the static GitHub Pages build. GitHub Pages cannot
 // run the Node API, so search, asset resolution, labels, commands and palace
-// storage all move into the browser.
+// storage all move into the browser. Sketchfab is the main search provider
+// and is called directly (search is keyless; downloads use the tab-only
+// token). The bundled Poly Haven index is the offline/error fallback and
+// still resolves palaces saved before Sketchfab was wired in.
 
 import { LANGUAGES, lookupVocab, enrichVocab } from './shared/hindi.js';
 import { createSearchIndex, searchIndex, kindFor, fallback } from './shared/search.js';
 import { parseFallback } from './shared/intent.js';
+import { searchSketchfab, sketchfabDownloadUrl } from './shared/sketchfab.js';
 
 const INDEX_URL = new URL('../data/polyhaven.json', import.meta.url);
 const FILES_URL = 'https://api.polyhaven.com/files/';
@@ -14,19 +18,20 @@ const MAX_OBJECTS = 400;
 
 let indexPromise = null;
 const assetCache = new Map();
+// Tab-only Sketchfab token: page memory only, cleared on reload, sent
+// only to api.sketchfab.com.
+let sketchfabToken = '';
 
-const CONFIG = {
-  ok: true,
-  static: true,
-  languages: Object.entries(LANGUAGES).map(([id, value]) => ({ id, ...value })),
-  providers: [
+function providerStatus() {
+  return [
     {
       id: 'sketchfab',
       label: 'Sketchfab',
-      license: 'CC0 / CC-BY',
-      homepage: 'https://sketchfab.com',
+      license: 'CC0 / CC-BY / CC-BY-SA',
+      homepage: 'https://sketchfab.com/3d-models?features=downloadable&licenses=cc0,cc-by,cc-by-sa',
       enabled: true,
-      needsKey: 'a server',
+      tokenConfigured: Boolean(sketchfabToken),
+      needsKey: 'SKETCHFAB_TOKEN',
     },
     {
       id: 'polyhaven',
@@ -44,10 +49,19 @@ const CONFIG = {
       enabled: false,
       needsKey: 'a server',
     },
-  ],
-  asr: { mode: 'browser', model: 'browser speech engine' },
-  llm: 'rules',
-};
+  ];
+}
+
+function config() {
+  return {
+    ok: true,
+    static: true,
+    languages: Object.entries(LANGUAGES).map(([id, value]) => ({ id, ...value })),
+    providers: providerStatus(),
+    asr: { mode: 'browser', model: 'browser speech engine' },
+    llm: 'rules',
+  };
+}
 
 function clean(value, max = 200) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -101,15 +115,32 @@ function resultFor(entry, query) {
   };
 }
 
+async function searchPolyhaven(query, limit = 24) {
+  const index = await loadIndex();
+  return searchIndex(index, query, Math.min(Number(limit) || 24, 48))
+    .map((entry) => resultFor(entry, query));
+}
+
 export async function search(query, limit = 24) {
   const q = String(query || '').trim();
-  if (!q) return { q, results: [], warnings: [] };
+  if (!q) return { q, results: [], warnings: [], providers: providerStatus() };
   try {
-    const index = await loadIndex();
-    const results = searchIndex(index, q, Math.min(Number(limit) || 24, 48)).map((entry) => resultFor(entry, q));
-    return { q, results, warnings: [] };
+    const results = await searchSketchfab(q, {
+      limit: Math.min(Number(limit) || 24, 48),
+      token: sketchfabToken,
+    });
+    return { q, results, warnings: [], providers: providerStatus() };
   } catch (err) {
-    return { q, results: [], warnings: [`Could not read the Poly Haven index: ${err.message}`] };
+    // Sketchfab unreachable (or a bad token): fall back to the bundled
+    // Poly Haven index so search still works, and say why.
+    const warnings = [`Sketchfab: ${err.message}`];
+    try {
+      const results = await searchPolyhaven(q, limit);
+      return { q, results, warnings, providers: providerStatus() };
+    } catch (fallbackErr) {
+      warnings.push(`Could not read the Poly Haven index: ${fallbackErr.message}`);
+      return { q, results: [], warnings, providers: providerStatus() };
+    }
   }
 }
 
@@ -165,7 +196,32 @@ async function resolvePolyhaven(id) {
   }
 }
 
+async function resolveSketchfab(result) {
+  const id = result.id || String(result.key || '').split(':')[1];
+  if (!id) throw new Error('Missing Sketchfab model id');
+  // Temporary signed GLB URL straight from Sketchfab; the palace save
+  // keeps only the key, so a reload re-resolves it (token permitting).
+  const url = await sketchfabDownloadUrl(id, { token: sketchfabToken });
+  return {
+    url,
+    id,
+    name: result.name || `Sketchfab model ${id}`,
+    license: result.license || 'See Sketchfab page',
+    author: result.author || 'Sketchfab',
+    source: result.page || `https://sketchfab.com/3d-models/${id}`,
+    polycount: result.polycount || 0,
+    kind: result.kind || kindFor('', result.name || id),
+    key: result.key || `sketchfab:${id}`,
+    provider: 'sketchfab',
+    providerLabel: 'Sketchfab',
+    page: result.page || `https://sketchfab.com/3d-models/${id}`,
+    vocab: vocabFor(result.name || result.query || id),
+  };
+}
+
 async function resolveResult(result) {
+  const provider = result.provider || String(result.key || '').split(':')[0];
+  if (provider === 'sketchfab') return resolveSketchfab(result);
   const id = result.id || String(result.key || '').split(':')[1];
   if (!id) throw new Error('Missing Poly Haven model id');
   const asset = await resolvePolyhaven(id);
@@ -197,7 +253,17 @@ async function command(text) {
         const found = await search(op.query, 8);
         const candidate = found.results.find((item) => item.downloadable) || found.results[0];
         if (candidate) resolved = await resolveResult(candidate);
-      } catch { /* use a procedural stand-in below */ }
+      } catch { /* Sketchfab download needs a token; try Poly Haven below */ }
+      if (!resolved) {
+        // Voice placement should still work keyless: Poly Haven models
+        // download without a token even though Sketchfab is the main
+        // search provider.
+        try {
+          const candidates = await searchPolyhaven(op.query, 8);
+          const candidate = candidates.find((item) => item.downloadable) || candidates[0];
+          if (candidate) resolved = await resolveResult(candidate);
+        } catch { /* use a procedural stand-in below */ }
+      }
       if (!resolved) {
         resolved = {
           ...fallback(op.query),
@@ -225,19 +291,25 @@ async function loadPalace(id = DEFAULT_PALACE) {
   stored.id = id;
   stored.objects = Array.isArray(stored.objects) ? stored.objects.slice(0, MAX_OBJECTS) : [];
 
-  // Blob URLs do not survive a reload, so re-resolve saved Poly Haven keys.
+  // Saved palaces keep only the asset key: blob URLs do not survive a
+  // reload and Sketchfab download URLs expire, so re-resolve by provider.
+  // A Sketchfab object without a token in this tab loads as a procedural
+  // stand-in (label intact) until the token is connected again.
   stored.objects = await Promise.all(stored.objects.map(async (item) => {
     if (!item || !item.asset) return item;
     const saved = { ...item, asset: { ...item.asset } };
     const missingUrl = !saved.asset.url || /^blob:/i.test(saved.asset.url);
     if (saved.asset.key && missingUrl) {
       try {
-        const resolved = await resolvePolyhaven(String(saved.asset.key).split(':')[1]);
+        const resolved = await resolveResult({
+          ...saved.asset,
+          name: saved.asset.name || saved.query,
+        });
         saved.asset.url = resolved.url;
-        saved.asset.provider = saved.asset.provider || 'polyhaven';
-        saved.asset.providerLabel = saved.asset.providerLabel || 'Poly Haven';
+        saved.asset.provider = saved.asset.provider || resolved.provider;
+        saved.asset.providerLabel = saved.asset.providerLabel || resolved.providerLabel;
         saved.asset.name = saved.asset.name || resolved.name;
-        saved.asset.license = saved.asset.license || 'CC0';
+        saved.asset.license = saved.asset.license || resolved.license;
       } catch {
         saved.asset.url = '';
       }
@@ -284,7 +356,8 @@ async function savePalace(palace) {
 }
 
 export const staticBackend = {
-  config: async () => CONFIG,
+  config: async () => config(),
+  setSketchfabToken: (token) => { sketchfabToken = String(token || '').trim(); },
   search,
   asset,
   label,

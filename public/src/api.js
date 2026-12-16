@@ -78,6 +78,7 @@ const serverBackend = {
 };
 
 let backendPromise = null;
+let backendInstance = null;
 
 function prefersStatic() {
   return !runtime.apiBaseUrl && (location.hostname.endsWith('.github.io')
@@ -90,17 +91,22 @@ function getBackend() {
     backendPromise = (async () => {
       if (runtime.apiBaseUrl) {
         const config = await serverBackend.config();
-        return { config: async () => config, ...serverBackend };
+        backendInstance = { config: async () => config, ...serverBackend };
+        return backendInstance;
       }
       if (!prefersStatic()) {
         try {
           const config = await serverBackend.config();
-          return { config: async () => config, ...serverBackend };
+          backendInstance = { config: async () => config, ...serverBackend };
+          return backendInstance;
         } catch { /* static host: fall through */ }
       }
-      // GitHub Pages (and any static host) has no /api. Use the browser.
+      // GitHub Pages (and any static host) has no /api. Use the browser;
+      // Sketchfab is called directly from there.
       runtime.static = true;
-      const { staticBackend } = await import('./backend-static.js');
+      const { staticBackend } = await import('./backend-static.js?v=23');
+      staticBackend.setSketchfabToken?.(sketchfabToken);
+      backendInstance = staticBackend;
       return staticBackend;
     })();
   }
@@ -127,5 +133,10 @@ export const api = {
     return host.endsWith('.onrender.com') ? 'Render' : 'API backend';
   },
   isStatic: () => runtime.static,
-  setSketchfabToken: (token) => { sketchfabToken = String(token || '').trim(); },
+  setSketchfabToken: (token) => {
+    sketchfabToken = String(token || '').trim();
+    // Static backend talks to Sketchfab directly; server backend receives
+    // the token as a header on each request instead.
+    backendInstance?.setSketchfabToken?.(sketchfabToken);
+  },
 };

@@ -59,7 +59,10 @@ export async function search(query, { limit = 12, token: tokenOverride = '' } = 
     headers: { Authorization: `Token ${apiToken}` },
     signal: AbortSignal.timeout(20000),
   });
-  if (!res.ok) throw new Error(`Sketchfab search ${res.status}`);
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`Sketchfab search ${res.status}${detail ? `: ${detail.slice(0, 120)}` : ''}`);
+  }
   const data = await res.json();
 
   return (data.results || [])

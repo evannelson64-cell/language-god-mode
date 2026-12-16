@@ -2,6 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { providerStatus, searchAll } from '../server/providers/index.js';
+import { search as searchSketchfab } from '../server/providers/sketchfab.js';
+
+test('Sketchfab search errors include the upstream response detail', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: false,
+    status: 400,
+    text: async () => 'Invalid API token',
+  });
+
+  try {
+    await assert.rejects(
+      searchSketchfab('chair', { token: 'test-token' }),
+      /Sketchfab search 400: Invalid API token/,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 
 test('session Sketchfab token enables federated search without server environment storage', async () => {
   const originalFetch = globalThis.fetch;
